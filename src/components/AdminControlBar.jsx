@@ -11,6 +11,9 @@ import {
 } from 'lucide-react';
 
 export default function AdminControlBar({
+  isAdmin = true,
+  isSped = false,
+  spedSites = [],
   directory,
   mode,
   impersonating,
@@ -87,9 +90,13 @@ export default function AdminControlBar({
             onSubmit={handleSearchSubmit}
             className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1 max-w-xl"
           >
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/20 text-purple-200 border border-purple-500/30 text-[11px] font-bold uppercase tracking-wider shrink-0">
-              <ShieldCheck className="w-3.5 h-3.5 text-purple-300" />
-              <span>Admin</span>
+            <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold uppercase tracking-wider shrink-0 ${
+              isAdmin
+                ? 'bg-purple-500/20 text-purple-200 border-purple-500/30'
+                : 'bg-amber-500/20 text-amber-200 border-amber-500/30'
+            }`}>
+              <ShieldCheck className={`w-3.5 h-3.5 ${isAdmin ? 'text-purple-300' : 'text-amber-300'}`} />
+              <span>{isAdmin ? 'Admin' : 'SPED View-Only'}</span>
             </div>
 
             <div className="relative flex-1 min-w-[200px]">
@@ -98,7 +105,7 @@ export default function AdminControlBar({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search any student by Name or ID..."
+                placeholder={isSped && !isAdmin ? 'Lookup student by ID or Name...' : 'Search any student by Name or ID...'}
                 className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-800 text-white placeholder-slate-400 border border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-400 transition-all"
               />
             </div>
@@ -117,7 +124,8 @@ export default function AdminControlBar({
             </button>
           </form>
 
-          {/* Right: View as Teacher (School -> Teacher Dropdowns) */}
+          {/* Right: View as Teacher (Admin only) or Authorized SPED Sites */}
+          {isAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 hidden sm:inline">
               View as Teacher:
@@ -159,6 +167,17 @@ export default function AdminControlBar({
               </select>
             </div>
           </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+              <School className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="text-slate-400 font-medium">Authorized Sites:</span>
+              {spedSites.map(site => (
+                <span key={site} className="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-slate-200 font-semibold text-[11px]">
+                  {site}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Status / Impersonation / Capped Search Banners */}

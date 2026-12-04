@@ -34,7 +34,7 @@ import {
   Calendar
 } from 'lucide-react';
 
-export default function StudentModal({ student, onClose, onAddComment }) {
+export default function StudentModal({ student, onClose, onAddComment, canComment = true }) {
   const defaultContext = formatScheduleContext(student?.schedules?.[0]) || `Grade ${student?.grade || ''}`;
   const [selectedTags, setSelectedTags] = useState([]);
   const [contextInput, setContextInput] = useState(defaultContext);
@@ -407,14 +407,22 @@ export default function StudentModal({ student, onClose, onAddComment }) {
 
           {/* SECTION 2: TEACHER COMMENTS (READ + ADD NEW) */}
           <section className="space-y-4">
-            <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-              <MessageSquare className="w-5 h-5 text-blue-600" />
-              <h3 className="text-base font-extrabold text-slate-900">
-                Teacher Comments &amp; Articulation Notes
-              </h3>
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-blue-600" />
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Teacher Comments &amp; Articulation Notes
+                </h3>
+              </div>
+              {!canComment && (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                  Read-Only SPED View
+                </span>
+              )}
             </div>
 
-            {/* Add Comment Form */}
+            {/* Add Comment Form (Hidden for SPED View-Only) */}
+            {canComment && (
             <form
               onSubmit={handleSubmit}
               className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4"
@@ -507,6 +515,7 @@ export default function StudentModal({ student, onClose, onAddComment }) {
                 </button>
               </div>
             </form>
+            )}
 
             {/* Historical Comment Feed (Newest-First) */}
             <div className="space-y-3">

@@ -19,28 +19,9 @@ function makeForbiddenError(message) {
   return err;
 }
 
-/**
- * GET: Fetch student roster / directory / search / impersonate data.
- * @param {string} idToken
- * @param {{ fallbackName?: string, search?: string, impersonate?: string }} options
- */
-export async function fetchMathPortalData(idToken, { fallbackName = '', search = '', impersonate = '' } = {}) {
-  assertConfigured();
-
-  if (typeof idToken !== 'string' || idToken.trim().length <= 40 || idToken.includes('@')) {
-    throw makeForbiddenError('Valid Google Sign-In idToken is required.');
-  }
-
-  let url = `${APPS_SCRIPT_URL}?idToken=${encodeURIComponent(idToken.trim())}&token=${encodeURIComponent(APP_SECRET_TOKEN)}`;
-  if (search && search.trim()) {
-    url += `&search=${encodeURIComponent(search.trim())}`;
-  }
-  if (impersonate && impersonate.trim()) {
-    url += `&impersonate=${encodeURIComponent(impersonate.trim())}`;
-  }
-
+async function fetchJsonWithTimeout(url, timeoutMs = 120000) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 120000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   let response;
   try {
@@ -51,7 +32,7 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
     });
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new Error('Request timed out after 2 minutes. Please try again.');
+      throw new Error('Request timed out. Please try again.');
     }
     throw err;
   } finally {
@@ -73,10 +54,12 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
     !data ||
     data.status === 'Forbidden' ||
     data.status === 403 ||
+    data.code === 403 ||
     data.success === false ||
     msgLower.includes('401:') ||
     msgLower.includes('403:') ||
-    msgLower.includes('unauthorized')
+    msgLower.includes('unauthorized') ||
+    msgLower.includes('access denied')
   ) {
     throw makeForbiddenError(data?.message || data?.error || 'Access Denied: Unauthorized request.');
   }
@@ -85,17 +68,53 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
     throw new Error(data.message || data.error || 'Failed to load math portal data.');
   }
 
+  return data;
+}
+
+/**
+ * Stage 1 GET: Fetch roster / directory / search / impersonate data.
+ */
+export async function fetchMathPortalData(
+  idToken,
+  { fallbackName = '', search = '', impersonate = '', part = '' } = {}
+) {
+  assertConfigured();
+
+  if (typeof idToken !== 'string' || idToken.trim().length <= 40 || idToken.includes('@')) {
+    throw makeForbiddenError('Valid Google Sign-In idToken is required.');
+  }
+
+  let url = `${APPS_SCRIPT_URL}?idToken=${encodeURIComponent(idToken.trim())}&token=${encodeURIComponent(APP_SECRET_TOKEN)}`;
+  if (search && search.trim()) {
+    url += `&search=${encodeURIComponent(search.trim())}`;
+  }
+  if (impersonate && impersonate.trim()) {
+    url += `&impersonate=${encodeURIComponent(impersonate.trim())}`;
+  }
+  if (part && part.trim()) {
+    url += `&part=${encodeURIComponent(part.trim())}`;
+  }
+
+  const data = await fetchJsonWithTimeout(url, 120000);
+
   const user = {
     email: data.user?.email || '',
     name: data.user?.name || fallbackName || (data.user?.email ? data.user.email.split('@')[0] : 'Staff'),
-    isAdmin: Boolean(data.user?.isAdmin)
+    isAdmin: Boolean(data.user?.isAdmin),
+    isSped: Boolean(data.user?.isSped),
+    spedSites: Array.isArray(data.user?.spedSites) ? data.user.spedSites : [],
+    canComment: data.user?.canComment !== undefined ? Boolean(data.user.canComment) : !data.user?.isSped
   };
 
   const fallbackMode = impersonate && impersonate.trim()
     ? 'impersonate'
     : search && search.trim()
       ? 'search'
-      : (user.isAdmin ? 'directory' : 'teacher');
+      : user.isAdmin
+        ? 'directory'
+        : user.isSped
+          ? 'sped'
+          : 'teacher';
 
   return {
     user,
@@ -109,11 +128,21 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
 }
 
 /**
+ * Stage 2 GET: Background hydration for a specific history stream ('sbac' | 'grades' | 'placements').
+ */
+export async function fetchHistoryPart(idToken, part, studentIds = []) {
+  assertConfigured();
+  if (!idToken || !part || !Array.isArray(studentIds) || studentIds.length === 0) {
+    return {};
+  }
+  const url = `${APPS_SCRIPT_URL}?idToken=${encodeURIComponent(idToken.trim())}&token=${encodeURIComponent(APP_SECRET_TOKEN)}&part=${encodeURIComponent(part)}&ids=${encodeURIComponent(studentIds.join(','))}`;
+  const data = await fetchJsonWithTimeout(url, 120000);
+  return data.dataByStudent || {};
+}
+
+/**
  * POST: Add a new teacher comment for a student.
  * Uses text/plain;charset=utf-8 to prevent Apps Script CORS preflight.
- * @param {string} idToken
- * @param {{ studentId: string, context: string, tags: string[]|string, commentText: string }} payload
- * @returns {Promise<object>}
  */
 export async function postTeacherComment(idToken, { studentId, context, tags, commentText }) {
   assertConfigured();
@@ -148,7 +177,7 @@ export async function postTeacherComment(idToken, { studentId, context, tags, co
 
   const data = await response.json();
 
-  if (!data || data.status === 'Forbidden' || data.status === 403) {
+  if (!data || data.status === 'Forbidden' || data.status === 403 || data.code === 403) {
     throw makeForbiddenError(data?.message || data?.error || 'Access Denied: Unauthorized request.');
   }
 

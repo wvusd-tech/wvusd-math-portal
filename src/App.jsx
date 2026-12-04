@@ -2,7 +2,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { GOOGLE_CLIENT_ID, DISTRICT_LOGO } from './config.js';
-import { fetchMathPortalData, postTeacherComment } from './services/api.js';
+import { fetchMathPortalData, fetchHistoryPart, postTeacherComment } from './services/api.js';
 import {
   saveUserSession,
   clearUserSession,
@@ -45,6 +45,7 @@ export default function App() {
   const [activeSearchTerm, setActiveSearchTerm] = useState('');
 
   const [isLoading, setIsLoading] = useState(false);
+  const [isHydrating, setIsHydrating] = useState(false);
   const [loadingSeconds, setLoadingSeconds] = useState(0);
   const [authError, setAuthError] = useState(null);
   const [isForbiddenError, setIsForbiddenError] = useState(false);
@@ -86,13 +87,51 @@ export default function App() {
     });
   }, []);
 
+  const hydrateStudentsInBackground = useCallback(async (idToken, studentList) => {
+    const ids = (studentList || []).map(s => s.studentId).filter(Boolean);
+    if (!idToken || ids.length === 0) return;
+
+    setIsHydrating(true);
+    try {
+      const [sbacRes, gradesRes, placementsRes] = await Promise.allSettled([
+        fetchHistoryPart(idToken, 'sbac', ids),
+        fetchHistoryPart(idToken, 'grades', ids),
+        fetchHistoryPart(idToken, 'placements', ids)
+      ]);
+
+      const sbacMap = sbacRes.status === 'fulfilled' ? sbacRes.value : {};
+      const gradesMap = gradesRes.status === 'fulfilled' ? gradesRes.value : {};
+      const placementsMap = placementsRes.status === 'fulfilled' ? placementsRes.value : {};
+
+      setStudents(prev =>
+        prev.map(s => ({
+          ...s,
+          sbac: sbacMap[s.studentId] ?? s.sbac ?? [],
+          grades: gradesMap[s.studentId] ?? s.grades ?? [],
+          placementTests: placementsMap[s.studentId] ?? s.placementTests ?? []
+        }))
+      );
+    } catch (err) {
+      console.warn('Background hydration error:', err);
+    } finally {
+      setIsHydrating(false);
+    }
+  }, []);
+
   const loadPortalData = useCallback(async (idToken, { fallbackName = '', search = '', impersonate = '' } = {}) => {
     setIsLoading(true);
+    setIsHydrating(false);
     setAuthError(null);
     setIsForbiddenError(false);
 
     try {
-      const data = await fetchMathPortalData(idToken, { fallbackName, search, impersonate });
+      // Stage 1: Fast roster / directory / SPED lookup
+      const data = await fetchMathPortalData(idToken, {
+        fallbackName,
+        search,
+        impersonate,
+        part: 'roster'
+      });
       saveUserSession(data.user, idToken);
       setUser(data.user);
       setMode(data.mode);
@@ -105,6 +144,11 @@ export default function App() {
       setCapped(data.capped);
       setActiveSearchTerm(search || '');
       handleResetFilters();
+
+      // Stage 2: Parallel background hydration of SBAC, Grades, and Placement Tests
+      if (data.students.length > 0) {
+        hydrateStudentsInBackground(idToken, data.students);
+      }
     } catch (err) {
       if (err?.isForbidden || err?.status === 'Forbidden') {
         clearUserSession();
@@ -120,7 +164,7 @@ export default function App() {
       setIsLoading(false);
       setIsAuthResolving(false);
     }
-  }, [handleResetFilters]);
+  }, [handleResetFilters, hydrateStudentsInBackground]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -194,12 +238,13 @@ export default function App() {
   };
 
   const handleClearAdminSelection = () => {
-    setMode('directory');
+    setMode(user?.isAdmin ? 'directory' : 'sped');
     setStudents([]);
     setImpersonating(null);
     setTotalMatches(null);
     setCapped(false);
     setActiveSearchTerm('');
+    setIsHydrating(false);
     handleResetFilters();
   };
 
@@ -373,8 +418,11 @@ export default function App() {
             students={students}
           />
 
-          {user.isAdmin && (
+          {(user.isAdmin || user.isSped) && (
             <AdminControlBar
+              isAdmin={Boolean(user.isAdmin)}
+              isSped={Boolean(user.isSped)}
+              spedSites={user.spedSites || []}
               directory={directory}
               mode={mode}
               impersonating={impersonating}
@@ -388,7 +436,7 @@ export default function App() {
             />
           )}
 
-          {(students.length > 0 || !user.isAdmin) && (
+          {(students.length > 0 || (!user.isAdmin && !user.isSped)) && (
             <FilterBar
               isAdmin={Boolean(user?.isAdmin)}
               searchQuery={searchQuery}
@@ -416,6 +464,12 @@ export default function App() {
           )}
 
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            {isHydrating && (
+              <div className="mb-4 max-w-5xl mx-auto flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-700 font-semibold">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 shrink-0" />
+                <span>Hydrating SBAC scores, historical grades &amp; placement tests in the background...</span>
+              </div>
+            )}
             {authError && (
               <div className="mb-4 flex items-center justify-between gap-3 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
                 <div className="flex items-center gap-2">
@@ -440,14 +494,18 @@ export default function App() {
                   {loadingSeconds >= 2 ? ` (${loadingSeconds}s)` : ''}
                 </span>
               </div>
-            ) : user.isAdmin && mode === 'directory' && students.length === 0 ? (
+            ) : (user.isAdmin || user.isSped) && (mode === 'directory' || mode === 'sped') && students.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-lg mx-auto my-10 space-y-3 shadow-xs">
                 <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
                   <Search className="w-6 h-6" />
                 </div>
-                <h3 className="text-base font-bold text-slate-900">Admin Directory Ready</h3>
+                <h3 className="text-base font-bold text-slate-900">
+                  {user.isAdmin ? 'Admin Directory Ready' : 'SPED Student Lookup Ready'}
+                </h3>
                 <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-                  Search for a student above or select a school and teacher to view their math roster.
+                  {user.isAdmin
+                    ? 'Search for a student above or select a school and teacher to view their math roster.'
+                    : 'Enter a Student ID or Name above to view math history, placement tests, and teacher notes for students at your authorized site(s).'}
                 </p>
               </div>
             ) : filteredStudents.length === 0 ? (
@@ -519,6 +577,7 @@ export default function App() {
               student={activeModalStudent}
               onClose={() => setActiveStudentId(null)}
               onAddComment={handleAddComment}
+              canComment={user?.canComment !== false}
             />
           )}
         </div>

@@ -125,9 +125,11 @@ export default function HeaderBar({
                 <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${
                   user?.isAdmin
                     ? 'bg-purple-100 text-purple-800 border-purple-300'
-                    : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : user?.isSped
+                      ? 'bg-amber-100 text-amber-800 border-amber-300'
+                      : 'bg-emerald-100 text-emerald-800 border-emerald-300'
                 }`}>
-                  {user?.isAdmin ? 'Admin' : 'Math Teacher'}
+                  {user?.isAdmin ? 'Admin' : user?.isSped ? 'SPED (View Only)' : 'Math Teacher'}
                 </span>
               </div>
               <span className="text-[11px] text-slate-400 font-mono">{user?.email}</span>

@@ -1,5 +1,5 @@
 /**
- * WVUSD Math History & Placement Portal - Backend API (Hybrid Admin Mode)
+ * WVUSD Math History & Placement Portal - Backend API (Hybrid Admin + SPED View-Only + 2-Stage Hydration)
  * Tabs: ROSTER, CURRENT_SCHEDULE, SBAC, GRADES, TEACHER COMMENTS, PLACEMENT_TESTS
  */
 
@@ -47,8 +47,98 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-// Joins all 6 tabs for a specific Set of allowedStudentIds
-function buildStudentPayload_(ss, rosterRows, scheduleRows, allowedStudentIds, filterTeacherEmail) {
+function readSheetRange_(ss, names, includeHeader) {
+  for (let i = 0; i < names.length; i++) {
+    const sh = ss.getSheetByName(names[i]);
+    if (sh) {
+      const lastRow = sh.getLastRow();
+      const lastCol = sh.getLastColumn();
+      if (lastRow < 1 || lastCol < 1) return [];
+      const startRow = includeHeader ? 1 : 2;
+      if (lastRow < startRow) return [];
+      return sh.getRange(startRow, 1, lastRow - startRow + 1, lastCol).getValues();
+    }
+  }
+  return [];
+}
+
+function readSheetRows_(ss, names) {
+  return readSheetRange_(ss, names, false);
+}
+
+function readSbacMap_(ss, allowedStudentIds) {
+  const sbacByStudent = {};
+  readSheetRows_(ss, ['SBAC']).forEach(r => {
+    const id = String(r[0] || '').trim();
+    if (!id || (allowedStudentIds && !allowedStudentIds.has(id))) return;
+    if (!sbacByStudent[id]) sbacByStudent[id] = [];
+    sbacByStudent[id].push({
+      gradeTaken: String(r[1] || '').trim(),
+      dateTaken: r[2] instanceof Date ? Utilities.formatDate(r[2], 'America/Los_Angeles', 'yyyy-MM-dd') : String(r[2] || '').trim(),
+      scaledScore: r[3] !== '' ? Number(r[3]) : null,
+      performanceLevel: String(r[4] || '').trim()
+    });
+  });
+  return sbacByStudent;
+}
+
+function readGradesMap_(ss, allowedStudentIds) {
+  const gradesByStudent = {};
+  readSheetRows_(ss, ['GRADES']).forEach(r => {
+    const id = String(r[0] || '').trim();
+    if (!id || (allowedStudentIds && !allowedStudentIds.has(id))) return;
+    if (!gradesByStudent[id]) gradesByStudent[id] = [];
+    gradesByStudent[id].push({
+      year: String(r[1] || '').trim(),
+      term: String(r[2] || '').trim(),
+      courseTitle: String(r[3] || '').trim(),
+      mark: String(r[4] || '').trim(),
+      semester: String(r[5] || '').trim()
+    });
+  });
+  return gradesByStudent;
+}
+
+function readPlacementsMap_(ss, allowedStudentIds) {
+  const placementByStudent = {};
+  readSheetRows_(ss, ['PLACEMENT_TESTS', 'PLACEMENT TESTS']).forEach(r => {
+    const id = String(r[0] || '').trim();
+    if (!id || (allowedStudentIds && !allowedStudentIds.has(id))) return;
+    if (!placementByStudent[id]) placementByStudent[id] = [];
+    placementByStudent[id].push({
+      testDate: r[1] instanceof Date ? Utilities.formatDate(r[1], 'America/Los_Angeles', 'yyyy-MM-dd') : String(r[1] || '').trim(),
+      testName: String(r[2] || '').trim(),
+      score: String(r[3] || '').trim(),
+      recommendation: String(r[4] || '').trim()
+    });
+  });
+  return placementByStudent;
+}
+
+function readCommentsMap_(ss, allowedStudentIds) {
+  const commentsByStudent = {};
+  readSheetRows_(ss, ['TEACHER COMMENTS', 'TEACHER_COMMENTS']).forEach(r => {
+    const id = String(r[1] || '').trim();
+    if (!id || (allowedStudentIds && !allowedStudentIds.has(id))) return;
+    if (!commentsByStudent[id]) commentsByStudent[id] = [];
+    commentsByStudent[id].push({
+      commentId: String(r[0] || '').trim(),
+      studentId: id,
+      timestamp: r[2] instanceof Date ? r[2].toISOString() : String(r[2] || '').trim(),
+      schoolYear: String(r[3] || '').trim(),
+      teacherEmail: String(r[4] || '').trim(),
+      teacherName: String(r[5] || '').trim(),
+      context: String(r[6] || '').trim(),
+      tags: String(r[7] || '').split(',').map(t => t.trim()).filter(Boolean),
+      commentText: String(r[8] || '').trim()
+    });
+  });
+  return commentsByStudent;
+}
+
+// Joins tabs for a specific Set of allowedStudentIds.
+// If rosterOnly === true, skips SBAC, GRADES, and PLACEMENT_TESTS for fast Stage-1 load.
+function buildStudentPayload_(ss, rosterRows, scheduleRows, allowedStudentIds, filterTeacherEmail, rosterOnly) {
   if (allowedStudentIds.size === 0) return [];
 
   const scheduleByStudent = {};
@@ -70,76 +160,10 @@ function buildStudentPayload_(ss, rosterRows, scheduleRows, allowedStudentIds, f
     });
   });
 
-function readSheetRows_(ss, names) {
-  for (let i = 0; i < names.length; i++) {
-    const sh = ss.getSheetByName(names[i]);
-    if (sh) {
-      const lastRow = sh.getLastRow();
-      const lastCol = sh.getLastColumn();
-      if (lastRow < 2 || lastCol < 1) return [];
-      return sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
-    }
-  }
-  return [];
-}
-
-  const sbacByStudent = {};
-  readSheetRows_(ss, ['SBAC']).forEach(r => {
-    const id = String(r[0] || '').trim();
-    if (!allowedStudentIds.has(id)) return;
-    if (!sbacByStudent[id]) sbacByStudent[id] = [];
-    sbacByStudent[id].push({
-      gradeTaken: String(r[1] || '').trim(),
-      dateTaken: r[2] instanceof Date ? Utilities.formatDate(r[2], 'America/Los_Angeles', 'yyyy-MM-dd') : String(r[2] || '').trim(),
-      scaledScore: r[3] !== '' ? Number(r[3]) : null,
-      performanceLevel: String(r[4] || '').trim()
-    });
-  });
-
-  const gradesByStudent = {};
-  readSheetRows_(ss, ['GRADES']).forEach(r => {
-    const id = String(r[0] || '').trim();
-    if (!allowedStudentIds.has(id)) return;
-    if (!gradesByStudent[id]) gradesByStudent[id] = [];
-    gradesByStudent[id].push({
-      year: String(r[1] || '').trim(),
-      term: String(r[2] || '').trim(),
-      courseTitle: String(r[3] || '').trim(),
-      mark: String(r[4] || '').trim(),
-      semester: String(r[5] || '').trim()
-    });
-  });
-
-  const placementByStudent = {};
-  readSheetRows_(ss, ['PLACEMENT_TESTS', 'PLACEMENT TESTS']).forEach(r => {
-    const id = String(r[0] || '').trim();
-    if (!allowedStudentIds.has(id)) return;
-    if (!placementByStudent[id]) placementByStudent[id] = [];
-    placementByStudent[id].push({
-      testDate: r[1] instanceof Date ? Utilities.formatDate(r[1], 'America/Los_Angeles', 'yyyy-MM-dd') : String(r[1] || '').trim(),
-      testName: String(r[2] || '').trim(),
-      score: String(r[3] || '').trim(),
-      recommendation: String(r[4] || '').trim()
-    });
-  });
-
-  const commentsByStudent = {};
-  readSheetRows_(ss, ['TEACHER COMMENTS', 'TEACHER_COMMENTS']).forEach(r => {
-    const id = String(r[1] || '').trim();
-    if (!allowedStudentIds.has(id)) return;
-    if (!commentsByStudent[id]) commentsByStudent[id] = [];
-    commentsByStudent[id].push({
-      commentId: String(r[0] || '').trim(),
-      studentId: id,
-      timestamp: r[2] instanceof Date ? r[2].toISOString() : String(r[2] || '').trim(),
-      schoolYear: String(r[3] || '').trim(),
-      teacherEmail: String(r[4] || '').trim(),
-      teacherName: String(r[5] || '').trim(),
-      context: String(r[6] || '').trim(),
-      tags: String(r[7] || '').split(',').map(t => t.trim()).filter(Boolean),
-      commentText: String(r[8] || '').trim()
-    });
-  });
+  const sbacByStudent = rosterOnly ? {} : readSbacMap_(ss, allowedStudentIds);
+  const gradesByStudent = rosterOnly ? {} : readGradesMap_(ss, allowedStudentIds);
+  const placementByStudent = rosterOnly ? {} : readPlacementsMap_(ss, allowedStudentIds);
+  const commentsByStudent = readCommentsMap_(ss, allowedStudentIds);
 
   const students = [];
   rosterRows.forEach(r => {
@@ -179,17 +203,50 @@ function doGet(e) {
     const secretToken = e.parameter.token || '';
     const searchQuery = String(e.parameter.search || '').trim().toLowerCase();
     const impersonateEmail = String(e.parameter.impersonate || '').trim().toLowerCase();
+    const part = String(e.parameter.part || '').trim().toLowerCase();
+    const idsParam = String(e.parameter.ids || '').trim();
 
     const user = verifyRequest_(idToken, secretToken);
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const rosterRows = ss.getSheetByName('ROSTER').getDataRange().getValues().slice(1);
-    const scheduleRows = ss.getSheetByName('CURRENT_SCHEDULE').getDataRange().getValues().slice(1);
 
-    // Check Admin access (ROSTER!L2:L)
+    // Stage 2 Fast Hydration Endpoints (?part=sbac|grades|placements&ids=...)
+    if (part === 'sbac' || part === 'grades' || part === 'placements') {
+      const idList = idsParam ? idsParam.split(',').map(s => s.trim()).filter(Boolean) : [];
+      const allowedSet = idList.length > 0 ? new Set(idList) : null;
+      let dataByStudent = {};
+      if (part === 'sbac') dataByStudent = readSbacMap_(ss, allowedSet);
+      else if (part === 'grades') dataByStudent = readGradesMap_(ss, allowedSet);
+      else if (part === 'placements') dataByStudent = readPlacementsMap_(ss, allowedSet);
+
+      return jsonResponse_({
+        status: 'ok',
+        part: part,
+        dataByStudent: dataByStudent
+      });
+    }
+
+    const rosterAll = readSheetRange_(ss, ['ROSTER'], true);
+    const rosterHeader = rosterAll.length > 0 ? rosterAll[0] : [];
+    const rosterRows = rosterAll.length > 1 ? rosterAll.slice(1) : [];
+    const scheduleRows = readSheetRows_(ss, ['CURRENT_SCHEDULE']);
+    const rosterOnly = part === 'roster';
+
+    // Check Admin access (ROSTER!L2:L, index 11)
     const adminEmails = new Set(
       rosterRows.map(r => String(r[11] || '').toLowerCase().trim()).filter(Boolean)
     );
     const isAdmin = adminEmails.has(user.email);
+
+    // Check SPED site access (ROSTER!M1:Q1 headers -> site names, M2:Q emails)
+    const spedSites = [];
+    for (let col = 12; col <= 16; col++) {
+      const siteHeader = String(rosterHeader[col] || '').trim();
+      if (!siteHeader) continue;
+      const hasEmail = rosterRows.some(r => String(r[col] || '').toLowerCase().trim() === user.email);
+      if (hasEmail) {
+        spedSites.push(siteHeader);
+      }
+    }
 
     // --- ADMIN FLOW (Hybrid: Directory / Impersonate / Server-Side Search) ---
     if (isAdmin) {
@@ -211,11 +268,11 @@ function doGet(e) {
           }
         });
 
-        const students = buildStudentPayload_(ss, rosterRows, scheduleRows, matchedIds, null);
+        const students = buildStudentPayload_(ss, rosterRows, scheduleRows, matchedIds, null, rosterOnly);
         return jsonResponse_({
           status: 'ok',
           mode: 'search',
-          user: { email: user.email, name: user.name, isAdmin: true },
+          user: { email: user.email, name: user.name, isAdmin: true, isSped: false, canComment: true },
           query: searchQuery,
           totalMatches: totalMatches,
           capped: totalMatches > MAX_SEARCH_RESULTS,
@@ -232,11 +289,11 @@ function doGet(e) {
           if (id && tEmail === impersonateEmail) teacherStudentIds.add(id);
         });
 
-        const students = buildStudentPayload_(ss, rosterRows, scheduleRows, teacherStudentIds, impersonateEmail);
+        const students = buildStudentPayload_(ss, rosterRows, scheduleRows, teacherStudentIds, impersonateEmail, rosterOnly);
         return jsonResponse_({
           status: 'ok',
           mode: 'impersonate',
-          user: { email: user.email, name: user.name, isAdmin: true },
+          user: { email: user.email, name: user.name, isAdmin: true, isSped: false, canComment: true },
           impersonating: impersonateEmail,
           students: students
         });
@@ -266,7 +323,7 @@ function doGet(e) {
       return jsonResponse_({
         status: 'ok',
         mode: 'directory',
-        user: { email: user.email, name: user.name, isAdmin: true },
+        user: { email: user.email, name: user.name, isAdmin: true, isSped: false, canComment: true },
         directory: { schools: schools, teachers: teachers },
         students: []
       });
@@ -280,16 +337,76 @@ function doGet(e) {
       if (id && tEmail === user.email) teacherStudentIds.add(id);
     });
 
-    if (teacherStudentIds.size === 0) {
-      return jsonResponse_({ status: 'error', code: 403, message: 'Access denied. No math roster found for ' + user.email });
+    if (teacherStudentIds.size > 0) {
+      const students = buildStudentPayload_(ss, rosterRows, scheduleRows, teacherStudentIds, user.email, rosterOnly);
+      return jsonResponse_({
+        status: 'ok',
+        mode: 'teacher',
+        user: { email: user.email, name: user.name, isAdmin: false, isSped: false, canComment: true },
+        students: students
+      });
     }
 
-    const students = buildStudentPayload_(ss, rosterRows, scheduleRows, teacherStudentIds, user.email);
+    // --- SPED VIEW-ONLY FLOW (ROSTER Cols M-Q) ---
+    if (spedSites.length > 0) {
+      const allowedSiteSet = new Set(spedSites.map(s => s.toLowerCase().trim()));
+
+      if (searchQuery) {
+        if (searchQuery.length < 2) {
+          return jsonResponse_({ status: 'error', message: 'Enter at least 2 characters to search.' });
+        }
+        const matchedIds = new Set();
+        let totalMatches = 0;
+
+        rosterRows.forEach(r => {
+          const id = String(r[0] || '').trim();
+          const name = String(r[1] || '').toLowerCase();
+          const school = String(r[7] || '').toLowerCase().trim();
+          if (!id || !allowedSiteSet.has(school)) return;
+          if (id.toLowerCase().includes(searchQuery) || name.includes(searchQuery)) {
+            totalMatches++;
+            if (matchedIds.size < MAX_SEARCH_RESULTS) matchedIds.add(id);
+          }
+        });
+
+        const students = buildStudentPayload_(ss, rosterRows, scheduleRows, matchedIds, null, rosterOnly);
+        return jsonResponse_({
+          status: 'ok',
+          mode: 'search',
+          user: {
+            email: user.email,
+            name: user.name,
+            isAdmin: false,
+            isSped: true,
+            spedSites: spedSites,
+            canComment: false
+          },
+          query: searchQuery,
+          totalMatches: totalMatches,
+          capped: totalMatches > MAX_SEARCH_RESULTS,
+          students: students
+        });
+      }
+
+      return jsonResponse_({
+        status: 'ok',
+        mode: 'sped',
+        user: {
+          email: user.email,
+          name: user.name,
+          isAdmin: false,
+          isSped: true,
+          spedSites: spedSites,
+          canComment: false
+        },
+        students: []
+      });
+    }
+
     return jsonResponse_({
-      status: 'ok',
-      mode: 'teacher',
-      user: { email: user.email, name: user.name, isAdmin: false },
-      students: students
+      status: 'error',
+      code: 403,
+      message: 'Access denied. No math roster or SPED access found for ' + user.email
     });
 
   } catch (err) {
@@ -316,12 +433,12 @@ function doPost(e) {
     }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const rosterRows = ss.getSheetByName('ROSTER').getDataRange().getValues().slice(1);
+    const rosterRows = readSheetRows_(ss, ['ROSTER']);
     const isAdmin = rosterRows.some(r => String(r[11] || '').toLowerCase().trim() === user.email);
 
     let isAssignedTeacher = false;
     if (!isAdmin) {
-      const scheduleRows = ss.getSheetByName('CURRENT_SCHEDULE').getDataRange().getValues().slice(1);
+      const scheduleRows = readSheetRows_(ss, ['CURRENT_SCHEDULE']);
       isAssignedTeacher = scheduleRows.some(
         r => String(r[0] || '').trim() === studentId && String(r[4] || '').toLowerCase().trim() === user.email
       );
@@ -332,7 +449,7 @@ function doPost(e) {
     }
 
     lock.waitLock(10000);
-    const commentSheet = ss.getSheetByName('TEACHER COMMENTS');
+    const commentSheet = ss.getSheetByName('TEACHER COMMENTS') || ss.getSheetByName('TEACHER_COMMENTS');
     const commentId = Utilities.getUuid();
     const timestamp = new Date().toISOString();
     const schoolYear = getCurrentSchoolYear_();
