@@ -22,7 +22,8 @@ import FilterBar from './components/FilterBar.jsx';
 import StudentCard from './components/StudentCard.jsx';
 import StudentModal from './components/StudentModal.jsx';
 import LoginView from './components/LoginView.jsx';
-import { Loader2, Users, Search } from 'lucide-react';
+import { jwtDecode } from 'jwt-decode';
+import { Loader2, Users, Search, AlertCircle, X } from 'lucide-react';
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -148,13 +149,35 @@ export default function App() {
     setIsForbiddenError(false);
   };
 
-  const handleAdminGlobalSearch = (query) => {
+  const getValidCredentialOrExpire = useCallback(() => {
     const idToken = sessionStorage.getItem(STORAGE_KEYS.CREDENTIAL) || '';
+    if (!idToken) return null;
+    try {
+      const decoded = jwtDecode(idToken);
+      if (decoded?.exp && decoded.exp * 1000 <= Date.now()) {
+        clearUserSession();
+        setUser(null);
+        setStudents([]);
+        setDirectory(null);
+        setIsForbiddenError(false);
+        setAuthError('Your Google Sign-In session expired. Please sign in again.');
+        return null;
+      }
+      return idToken;
+    } catch {
+      return idToken;
+    }
+  }, []);
+
+  const handleAdminGlobalSearch = (query) => {
+    const idToken = getValidCredentialOrExpire();
+    if (!idToken) return;
     loadPortalData(idToken, { search: query });
   };
 
   const handleAdminImpersonate = (teacherEmail) => {
-    const idToken = sessionStorage.getItem(STORAGE_KEYS.CREDENTIAL) || '';
+    const idToken = getValidCredentialOrExpire();
+    if (!idToken) return;
     loadPortalData(idToken, { impersonate: teacherEmail });
   };
 
@@ -353,6 +376,22 @@ export default function App() {
           )}
 
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            {authError && (
+              <div className="mb-4 flex items-center justify-between gap-3 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{authError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAuthError(null)}
+                  className="p-1 text-rose-500 hover:text-rose-800 rounded-lg"
+                  aria-label="Dismiss error"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
             {isLoading ? (
               <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-500 text-xs font-semibold">
                 <Loader2 className="w-6 h-6 animate-spin text-blue-600" />

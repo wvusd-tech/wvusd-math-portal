@@ -39,10 +39,24 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
     url += `&impersonate=${encodeURIComponent(impersonate.trim())}`;
   }
 
-  const response = await fetch(url, {
-    method: 'GET',
-    redirect: 'follow'
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45000);
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out after 45 seconds. Please try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (response.status === 401 || response.status === 403) {
     throw makeForbiddenError(`Access Denied (HTTP ${response.status}).`);
@@ -54,7 +68,16 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
 
   const data = await response.json();
 
-  if (!data || data.status === 'Forbidden' || data.status === 403 || data.success === false) {
+  const msgLower = String(data?.message || data?.error || '').toLowerCase();
+  if (
+    !data ||
+    data.status === 'Forbidden' ||
+    data.status === 403 ||
+    data.success === false ||
+    msgLower.includes('401:') ||
+    msgLower.includes('403:') ||
+    msgLower.includes('unauthorized')
+  ) {
     throw makeForbiddenError(data?.message || data?.error || 'Access Denied: Unauthorized request.');
   }
 

@@ -28,7 +28,6 @@ export default function StudentCard({ student, onClick }) {
     grade = '—',
     elStatus = '',
     homelessFoster = '',
-    combinedPlan = '',
     schedules = [],
     sbac = [],
     grades = [],
