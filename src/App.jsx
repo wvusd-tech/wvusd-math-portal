@@ -307,6 +307,34 @@ export default function App() {
     chipFilters
   ]);
 
+  const groupedByPeriod = useMemo(() => {
+    const groups = new Map();
+    for (const s of filteredStudents) {
+      const scheds = s.schedules || [];
+      const matchedSched =
+        selectedPeriod !== 'ALL'
+          ? scheds.find(sc => String(sc.period) === selectedPeriod)
+          : scheds[0];
+      const periodKey = matchedSched?.period ? String(matchedSched.period).trim() : 'Unassigned';
+      if (!groups.has(periodKey)) {
+        groups.set(periodKey, {
+          period: periodKey,
+          courses: new Set(),
+          students: []
+        });
+      }
+      const grp = groups.get(periodKey);
+      if (matchedSched?.courseTitle) grp.courses.add(matchedSched.courseTitle);
+      grp.students.push(s);
+    }
+
+    return [...groups.values()].sort((a, b) => {
+      if (a.period === 'Unassigned') return 1;
+      if (b.period === 'Unassigned') return -1;
+      return a.period.localeCompare(b.period, undefined, { numeric: true });
+    });
+  }, [filteredStudents, selectedPeriod]);
+
   const activeHeaderSchool = useMemo(() => {
     if (selectedSchool && selectedSchool !== 'ALL') return selectedSchool;
     if (impersonating?.schoolName) return impersonating.schoolName;
@@ -444,14 +472,40 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {filteredStudents.map(student => (
-                  <StudentCard
-                    key={student.studentId}
-                    student={student}
-                    onClick={() => setActiveStudentId(student.studentId)}
-                  />
-                ))}
+              <div className="space-y-8">
+                {groupedByPeriod.map(group => {
+                  const courseSummary = [...group.courses].join(' / ');
+                  const label = group.period === 'Unassigned' ? 'No Period Assigned' : `Period ${group.period}`;
+                  return (
+                    <section key={group.period} className="space-y-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 text-white text-xs font-bold shadow-xs shrink-0">
+                          <span>{label}</span>
+                          {courseSummary && (
+                            <>
+                              <span className="text-slate-400">•</span>
+                              <span className="text-blue-200 font-semibold">{courseSummary}</span>
+                            </>
+                          )}
+                        </div>
+                        <div className="h-px flex-1 bg-slate-200" />
+                        <span className="text-xs font-semibold text-slate-500 shrink-0">
+                          {group.students.length} {group.students.length === 1 ? 'student' : 'students'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        {group.students.map(student => (
+                          <StudentCard
+                            key={student.studentId}
+                            student={student}
+                            onClick={() => setActiveStudentId(student.studentId)}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
               </div>
             )}
           </main>

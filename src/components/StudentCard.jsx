@@ -1,6 +1,6 @@
 // src/components/StudentCard.jsx
 import React from 'react';
-import { PERFORMANCE_LEVELS } from '../config.js';
+import { PERFORMANCE_LEVELS, getSiteLogo } from '../config.js';
 import {
   hasElStatus,
   getPlanBadges,
@@ -26,6 +26,7 @@ export default function StudentCard({ student, onClick }) {
     studentId = '—',
     studentName = 'Unknown Student',
     grade = '—',
+    schoolName = '',
     elStatus = '',
     homelessFoster = '',
     schedules = [],
@@ -33,6 +34,8 @@ export default function StudentCard({ student, onClick }) {
     grades = [],
     comments = []
   } = student;
+
+  const siteLogo = getSiteLogo(schoolName || schedules[0]?.schoolName);
 
   const primarySchedule = schedules[0] || null;
   const latestSbac = getLatestSbac(sbac);
@@ -66,7 +69,7 @@ export default function StudentCard({ student, onClick }) {
       className="group relative bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs hover:shadow-md hover:border-blue-400 transition-all duration-200 cursor-pointer flex flex-col justify-between"
     >
       <div>
-        {/* Top row: Name, ID, Grade & Notes count */}
+        {/* Top row: Name, ID, Grade & Site Logo + Notes count */}
         <div className="flex items-start justify-between gap-2 mb-2">
           <div className="min-w-0">
             <h4 className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-1">
@@ -81,17 +84,28 @@ export default function StudentCard({ student, onClick }) {
             </div>
           </div>
 
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${
-              noteCount > 0
-                ? 'bg-blue-50 text-blue-700 border-blue-200'
-                : 'bg-slate-50 text-slate-400 border-slate-200'
-            }`}
-            title={`${noteCount} historical teacher ${noteCount === 1 ? 'note' : 'notes'}`}
-          >
-            <MessageSquare className="w-3 h-3" />
-            <span>{noteCount} {noteCount === 1 ? 'Note' : 'Notes'}</span>
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                noteCount > 0
+                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                  : 'bg-slate-50 text-slate-400 border-slate-200'
+              }`}
+              title={`${noteCount} historical teacher ${noteCount === 1 ? 'note' : 'notes'}`}
+            >
+              <MessageSquare className="w-3 h-3" />
+              <span>{noteCount}</span>
+            </span>
+            {siteLogo && (
+              <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200/80 p-1 flex items-center justify-center shrink-0">
+                <img
+                  src={siteLogo}
+                  alt={schoolName || 'School Logo'}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Current Period / Course Title */}

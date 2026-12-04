@@ -1,6 +1,6 @@
 // src/components/StudentModal.jsx
 import React, { useState, useEffect } from 'react';
-import { PERFORMANCE_LEVELS, COMMENT_TAGS } from '../config.js';
+import { PERFORMANCE_LEVELS, COMMENT_TAGS, getSiteLogo } from '../config.js';
 import {
   hasElStatus,
   getPlanBadges,
@@ -70,6 +70,7 @@ export default function StudentModal({ student, onClose, onAddComment }) {
   const latestSbac = getLatestSbac(student.sbac);
   const latestGrade = getLatestGrade(student.grades);
   const primarySchedule = student.schedules?.[0] || null;
+  const siteLogo = getSiteLogo(student.schoolName || primarySchedule?.schoolName);
 
   const toggleTag = (tag) => {
     setSelectedTags(prev =>
@@ -140,42 +141,53 @@ export default function StudentModal({ student, onClose, onAddComment }) {
           </button>
 
           <div className="flex flex-wrap items-start justify-between gap-4 pr-10">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2 py-0.5 rounded text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">
-                  Grade {student.grade}
-                </span>
-                <span className="text-xs text-slate-400 font-mono">
-                  ID: #{student.studentId}
-                </span>
-                {student.schoolName && (
-                  <>
-                    <span className="text-xs text-slate-400">•</span>
-                    <span className="text-xs text-slate-300 font-medium">
-                      {student.schoolName}
-                    </span>
-                  </>
-                )}
-              </div>
-              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-1">
-                {student.studentName}
-              </h2>
-              {primarySchedule && (
-                <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-300">
-                  <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded-md border border-slate-700">
-                    <BookOpen className="w-3.5 h-3.5 text-blue-400" />
-                    <span className="font-semibold text-white">
-                      Period {primarySchedule.period} • {primarySchedule.courseTitle}
-                    </span>
-                  </div>
-                  {primarySchedule.teacherName && (
-                    <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded-md border border-slate-700">
-                      <User className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-slate-300">{primarySchedule.teacherName}</span>
-                    </div>
-                  )}
+            <div className="flex items-start gap-3.5">
+              {siteLogo && (
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-white p-1.5 shadow-md shrink-0 flex items-center justify-center">
+                  <img
+                    src={siteLogo}
+                    alt={student.schoolName || 'School Logo'}
+                    className="w-full h-full object-contain"
+                  />
                 </div>
               )}
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                    Grade {student.grade}
+                  </span>
+                  <span className="text-xs text-slate-400 font-mono">
+                    ID: #{student.studentId}
+                  </span>
+                  {student.schoolName && (
+                    <>
+                      <span className="text-xs text-slate-400">•</span>
+                      <span className="text-xs text-slate-300 font-medium">
+                        {student.schoolName}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-1">
+                  {student.studentName}
+                </h2>
+                {primarySchedule && (
+                  <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-300">
+                    <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded-md border border-slate-700">
+                      <BookOpen className="w-3.5 h-3.5 text-blue-400" />
+                      <span className="font-semibold text-white">
+                        Period {primarySchedule.period} • {primarySchedule.courseTitle}
+                      </span>
+                    </div>
+                    {primarySchedule.teacherName && (
+                      <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded-md border border-slate-700">
+                        <User className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-slate-300">{primarySchedule.teacherName}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Demographic Indicators */}
@@ -295,7 +307,9 @@ export default function StudentModal({ student, onClose, onAddComment }) {
                       <tbody className="divide-y divide-slate-100">
                         {sortedSbac.map((row, idx) => (
                           <tr key={idx} className="hover:bg-slate-50/60">
-                            <td className="px-3 py-2 text-slate-700 font-medium">{row.dateTaken || '—'}</td>
+                            <td className="px-3 py-2 text-slate-700 font-medium whitespace-nowrap">
+                              {formatDisplayDate(row.dateTaken)}
+                            </td>
                             <td className="px-3 py-2 text-slate-600">Gr {row.gradeTaken || '—'}</td>
                             <td className="px-3 py-2 font-mono font-bold text-slate-900">{row.scaledScore ?? '—'}</td>
                             <td className="px-3 py-2">{getLevelBadge(row.performanceLevel)}</td>
@@ -332,7 +346,9 @@ export default function StudentModal({ student, onClose, onAddComment }) {
                       <tbody className="divide-y divide-slate-100">
                         {sortedPlacements.map((row, idx) => (
                           <tr key={idx} className="hover:bg-slate-50/60">
-                            <td className="px-3 py-2 text-slate-700 font-medium">{row.testDate || '—'}</td>
+                            <td className="px-3 py-2 text-slate-700 font-medium whitespace-nowrap">
+                              {formatDisplayDate(row.testDate)}
+                            </td>
                             <td className="px-3 py-2 text-slate-800 font-semibold">{row.testName || '—'}</td>
                             <td className="px-3 py-2 font-mono font-bold text-slate-900">{row.score || '—'}</td>
                             <td className="px-3 py-2 text-indigo-700 font-semibold">{row.recommendation || '—'}</td>
@@ -362,7 +378,7 @@ export default function StudentModal({ student, onClose, onAddComment }) {
                     <thead className="bg-slate-50/70 text-[11px] uppercase text-slate-500 border-b border-slate-100">
                       <tr>
                         <th className="px-4 py-2 font-semibold">Year</th>
-                        <th className="px-4 py-2 font-semibold">Semester / Term</th>
+                        <th className="px-4 py-2 font-semibold">Semester</th>
                         <th className="px-4 py-2 font-semibold">Course Title</th>
                         <th className="px-4 py-2 font-semibold text-right">Mark</th>
                       </tr>
@@ -372,7 +388,7 @@ export default function StudentModal({ student, onClose, onAddComment }) {
                         <tr key={idx} className="hover:bg-slate-50/60">
                           <td className="px-4 py-2 font-mono text-slate-700">{row.year || '—'}</td>
                           <td className="px-4 py-2 text-slate-600">
-                            {[row.semester, row.term].filter(Boolean).join(' • ') || '—'}
+                            {row.semester || row.term || '—'}
                           </td>
                           <td className="px-4 py-2 font-semibold text-slate-800">{row.courseTitle || '—'}</td>
                           <td className="px-4 py-2 text-right">
