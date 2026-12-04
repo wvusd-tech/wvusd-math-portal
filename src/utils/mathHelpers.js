@@ -1,24 +1,64 @@
 // src/utils/mathHelpers.js
 
+const EMPTY_FLAG_VALUES = new Set(['', 'NONE', 'NO', 'N', 'FALSE', '0', '-', 'N/A', 'NA']);
+
+function isTruthyFlag(val) {
+  if (val === true) return true;
+  if (!val) return false;
+  const clean = String(val).trim().toUpperCase();
+  return clean.length > 0 && !EMPTY_FLAG_VALUES.has(clean);
+}
+
 /**
  * Parse boolean-like or status strings from ROSTER demographic columns
  */
 export function hasElStatus(elStatus) {
   if (!elStatus) return false;
   const clean = String(elStatus).trim().toUpperCase();
-  return clean.length > 0 && clean !== 'EO' && clean !== 'NONE' && clean !== 'NO' && clean !== 'N';
+  return clean.length > 0 && clean !== 'EO' && !EMPTY_FLAG_VALUES.has(clean);
 }
 
-export function hasCombinedPlan(combinedPlan) {
-  if (!combinedPlan) return false;
-  const clean = String(combinedPlan).trim().toUpperCase();
-  return clean.length > 0 && clean !== 'NONE' && clean !== 'NO' && clean !== 'N';
+export function hasCombinedPlan(studentOrVal) {
+  if (!studentOrVal) return false;
+  if (typeof studentOrVal === 'object') {
+    return (
+      isTruthyFlag(studentOrVal.combinedPlan) ||
+      isTruthyFlag(studentOrVal.sped) ||
+      isTruthyFlag(studentOrVal.iep) ||
+      isTruthyFlag(studentOrVal.plan504)
+    );
+  }
+  return isTruthyFlag(studentOrVal);
+}
+
+/**
+ * Returns structured 504 / IEP badges matching wvusd-sbac-portal styling
+ * @returns {Array<{ type: 'sped' | '504' | 'other', label: string }>}
+ */
+export function getPlanBadges(student) {
+  if (!student) return [];
+  const badges = [];
+  const raw = student.combinedPlan ? String(student.combinedPlan).trim() : '';
+  const upper = raw.toUpperCase();
+
+  const hasSped = isTruthyFlag(student.sped) || isTruthyFlag(student.iep) || upper.includes('IEP') || upper.includes('SPED');
+  const has504 = isTruthyFlag(student.plan504) || upper.includes('504');
+
+  if (hasSped) {
+    badges.push({ type: 'sped', label: 'SPED (IEP)' });
+  }
+  if (has504) {
+    badges.push({ type: '504', label: '504 Plan' });
+  }
+  if (!hasSped && !has504 && isTruthyFlag(raw)) {
+    const label = ['YES', 'Y', 'TRUE', '1'].includes(upper) ? '504 / IEP' : raw;
+    badges.push({ type: 'other', label });
+  }
+  return badges;
 }
 
 export function hasHomelessFoster(val) {
-  if (!val) return false;
-  const clean = String(val).trim().toUpperCase();
-  return clean.length > 0 && clean !== 'NONE' && clean !== 'NO' && clean !== 'N' && clean !== 'FALSE';
+  return isTruthyFlag(val);
 }
 
 /**
@@ -51,7 +91,7 @@ export function getLatestSbac(sbacList = []) {
 }
 
 /**
- * Sort Math Grades by year, semester, term (newest first for quick scan, or chronological)
+ * Sort Math Grades by year, semester, term (newest first)
  */
 export function sortGradesNewestFirst(gradesList = []) {
   return [...(gradesList || [])].sort((a, b) => {

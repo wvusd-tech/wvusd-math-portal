@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { PERFORMANCE_LEVELS, COMMENT_TAGS } from '../config.js';
 import {
   hasElStatus,
-  hasCombinedPlan,
+  getPlanBadges,
   hasHomelessFoster,
   parsePerfLevel,
   sortSbacChronological,
@@ -19,6 +19,7 @@ import {
 import {
   X,
   User,
+  ShieldAlert,
   FileText,
   Languages,
   Home,
@@ -179,12 +180,23 @@ export default function StudentModal({ student, onClose, onAddComment }) {
 
             {/* Demographic Indicators */}
             <div className="flex flex-wrap items-center gap-2">
-              {hasCombinedPlan(student.combinedPlan) && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/40">
-                  <FileText className="w-3.5 h-3.5" />
-                  {student.combinedPlan}
+              {getPlanBadges(student).map((badge, idx) => (
+                <span
+                  key={idx}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-md border ${
+                    badge.type === '504'
+                      ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
+                      : 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                  }`}
+                >
+                  {badge.type === 'sped' ? (
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5" />
+                  )}
+                  {badge.label}
                 </span>
-              )}
+              ))}
               {hasElStatus(student.elStatus) && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-md bg-teal-500/20 text-teal-300 border border-teal-500/40">
                   <Languages className="w-3.5 h-3.5" />

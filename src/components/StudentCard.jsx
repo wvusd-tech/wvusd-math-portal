@@ -3,7 +3,7 @@ import React from 'react';
 import { PERFORMANCE_LEVELS } from '../config.js';
 import {
   hasElStatus,
-  hasCombinedPlan,
+  getPlanBadges,
   hasHomelessFoster,
   parsePerfLevel,
   getLatestSbac,
@@ -11,6 +11,7 @@ import {
 } from '../utils/mathHelpers.js';
 import {
   BookOpen,
+  ShieldAlert,
   FileText,
   Languages,
   Home,
@@ -41,7 +42,7 @@ export default function StudentCard({ student, onClick }) {
   const noteCount = Array.isArray(comments) ? comments.length : 0;
 
   const showEl = hasElStatus(elStatus);
-  const showPlan = hasCombinedPlan(combinedPlan);
+  const planBadges = getPlanBadges(student);
   const showHomelessFoster = hasHomelessFoster(homelessFoster);
 
   const getLevelBadge = (level) => {
@@ -114,14 +115,25 @@ export default function StudentCard({ student, onClick }) {
         )}
 
         {/* Demographic/Program Indicator Badges */}
-        {(showPlan || showEl || showHomelessFoster) && (
+        {(planBadges.length > 0 || showEl || showHomelessFoster) && (
           <div className="flex flex-wrap items-center gap-1.5 mb-3">
-            {showPlan && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-purple-100 text-purple-800 border border-purple-200">
-                <FileText className="w-2.5 h-2.5 text-purple-600" />
-                {combinedPlan}
+            {planBadges.map((badge, idx) => (
+              <span
+                key={idx}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold rounded-md border ${
+                  badge.type === '504'
+                    ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                    : 'bg-purple-100 text-purple-800 border-purple-200'
+                }`}
+              >
+                {badge.type === 'sped' ? (
+                  <ShieldAlert className="w-2.5 h-2.5 text-purple-600" />
+                ) : (
+                  <FileText className={`w-2.5 h-2.5 ${badge.type === '504' ? 'text-indigo-600' : 'text-purple-600'}`} />
+                )}
+                {badge.label}
               </span>
-            )}
+            ))}
             {showEl && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-teal-100 text-teal-800 border border-teal-200">
                 <Languages className="w-2.5 h-2.5 text-teal-600" />

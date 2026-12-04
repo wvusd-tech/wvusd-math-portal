@@ -253,7 +253,7 @@ export default function App() {
       }
 
       if (chipFilters.el && !hasElStatus(s.elStatus)) return false;
-      if (chipFilters.plan504Iep && !hasCombinedPlan(s.combinedPlan)) return false;
+      if (chipFilters.plan504Iep && !hasCombinedPlan(s)) return false;
       if (chipFilters.homelessFoster && !hasHomelessFoster(s.homelessFoster)) return false;
       if (chipFilters.hasComments && (!Array.isArray(s.comments) || s.comments.length === 0)) {
         return false;
@@ -271,6 +271,13 @@ export default function App() {
     sbacLevelFilter,
     chipFilters
   ]);
+
+  const activeHeaderSchool = useMemo(() => {
+    if (selectedSchool && selectedSchool !== 'ALL') return selectedSchool;
+    if (impersonating?.schoolName) return impersonating.schoolName;
+    if (filterOptions.schools.length === 1) return filterOptions.schools[0];
+    return 'ALL';
+  }, [selectedSchool, impersonating, filterOptions.schools]);
 
   if (isAuthResolving) {
     return (
@@ -298,7 +305,7 @@ export default function App() {
           <HeaderBar
             user={user}
             onLogout={handleLogout}
-            selectedSchool={selectedSchool}
+            selectedSchool={activeHeaderSchool}
             onSearchSelect={(s) => setActiveStudentId(s.studentId)}
             students={students}
           />
