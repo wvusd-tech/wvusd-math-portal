@@ -83,6 +83,13 @@ export function sortSbacChronological(sbacList = []) {
 }
 
 /**
+ * Sort SBAC records newest first (for SBAC History table)
+ */
+export function sortSbacNewestFirst(sbacList = []) {
+  return sortSbacChronological(sbacList).reverse();
+}
+
+/**
  * Most recent SBAC record
  */
 export function getLatestSbac(sbacList = []) {

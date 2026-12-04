@@ -6,7 +6,7 @@ import {
   getPlanBadges,
   hasHomelessFoster,
   parsePerfLevel,
-  sortSbacChronological,
+  sortSbacNewestFirst,
   sortGradesNewestFirst,
   sortPlacementsNewestFirst,
   sortCommentsNewestFirst,
@@ -62,7 +62,7 @@ export default function StudentModal({ student, onClose, onAddComment }) {
 
   if (!student) return null;
 
-  const sortedSbac = sortSbacChronological(student.sbac);
+  const sortedSbac = sortSbacNewestFirst(student.sbac);
   const sortedGrades = sortGradesNewestFirst(student.grades);
   const sortedPlacements = sortPlacementsNewestFirst(student.placementTests);
   const sortedComments = sortCommentsNewestFirst(student.comments);
