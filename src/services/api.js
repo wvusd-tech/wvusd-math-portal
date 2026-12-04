@@ -40,7 +40,7 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 45000);
+  const timeoutId = setTimeout(() => controller.abort(), 120000);
 
   let response;
   try {
@@ -51,7 +51,7 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
     });
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new Error('Request timed out after 45 seconds. Please try again.');
+      throw new Error('Request timed out after 2 minutes. Please try again.');
     }
     throw err;
   } finally {

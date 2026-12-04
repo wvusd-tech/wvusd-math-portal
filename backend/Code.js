@@ -73,7 +73,12 @@ function buildStudentPayload_(ss, rosterRows, scheduleRows, allowedStudentIds, f
 function readSheetRows_(ss, names) {
   for (let i = 0; i < names.length; i++) {
     const sh = ss.getSheetByName(names[i]);
-    if (sh) return sh.getDataRange().getValues().slice(1);
+    if (sh) {
+      const lastRow = sh.getLastRow();
+      const lastCol = sh.getLastColumn();
+      if (lastRow < 2 || lastCol < 1) return [];
+      return sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    }
   }
   return [];
 }
