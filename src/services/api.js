@@ -91,9 +91,15 @@ export async function fetchMathPortalData(idToken, { fallbackName = '', search =
     isAdmin: Boolean(data.user?.isAdmin)
   };
 
+  const fallbackMode = impersonate && impersonate.trim()
+    ? 'impersonate'
+    : search && search.trim()
+      ? 'search'
+      : (user.isAdmin ? 'directory' : 'teacher');
+
   return {
     user,
-    mode: data.mode || (user.isAdmin ? 'directory' : 'teacher'),
+    mode: data.mode || fallbackMode,
     students: Array.isArray(data.students) ? data.students : [],
     directory: data.directory || null,
     totalMatches: typeof data.totalMatches === 'number' ? data.totalMatches : null,

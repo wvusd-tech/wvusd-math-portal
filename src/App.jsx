@@ -45,6 +45,7 @@ export default function App() {
   const [activeSearchTerm, setActiveSearchTerm] = useState('');
 
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingSeconds, setLoadingSeconds] = useState(0);
   const [authError, setAuthError] = useState(null);
   const [isForbiddenError, setIsForbiddenError] = useState(false);
 
@@ -120,6 +121,17 @@ export default function App() {
       setIsAuthResolving(false);
     }
   }, [handleResetFilters]);
+
+  useEffect(() => {
+    if (!isLoading) {
+      setLoadingSeconds(0);
+      return;
+    }
+    const interval = setInterval(() => {
+      setLoadingSeconds(s => s + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isLoading]);
 
   useEffect(() => {
     const session = getStoredSession();
@@ -395,7 +407,10 @@ export default function App() {
             {isLoading ? (
               <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-500 text-xs font-semibold">
                 <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
-                <span>Loading student math records...</span>
+                <span>
+                  Loading student math records from Apps Script...
+                  {loadingSeconds >= 2 ? ` (${loadingSeconds}s)` : ''}
+                </span>
               </div>
             ) : user.isAdmin && mode === 'directory' && students.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-lg mx-auto my-10 space-y-3 shadow-xs">
