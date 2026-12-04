@@ -44,15 +44,15 @@ export default function StudentCard({ student, onClick }) {
   const getLevelBadge = (level) => {
     if (!level || !PERFORMANCE_LEVELS[level]) {
       return (
-        <span className="px-2 py-0.5 text-[11px] font-medium bg-slate-100 text-slate-400 rounded border border-slate-200">
-          Untested
+        <span className="px-2 py-0.5 text-[11px] font-medium bg-slate-100 text-slate-400 rounded border border-slate-200 whitespace-nowrap">
+          SBAC —
         </span>
       );
     }
     const conf = PERFORMANCE_LEVELS[level];
     return (
-      <span className={`px-2 py-0.5 text-[11px] font-bold rounded border ${conf.badgeClass}`}>
-        L{conf.level}
+      <span className={`px-2 py-0.5 text-[11px] font-bold rounded border whitespace-nowrap ${conf.badgeClass}`}>
+        SBAC L{conf.level}
       </span>
     );
   };
@@ -60,10 +60,10 @@ export default function StudentCard({ student, onClick }) {
   return (
     <div
       onClick={onClick}
-      className="group px-4 py-2.5 hover:bg-blue-50/50 transition-colors cursor-pointer flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4"
+      className="group px-3.5 py-2 hover:bg-blue-50/50 transition-colors cursor-pointer flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3"
     >
       {/* Left: Name, ID, Grade */}
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+      <div className="flex items-center gap-2 min-w-0 w-full sm:w-72 shrink-0">
         <span className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate">
           {studentName}
         </span>
@@ -76,7 +76,7 @@ export default function StudentCard({ student, onClick }) {
       </div>
 
       {/* Middle: Support / Program Pills (504/IEP, EL, Homeless/Foster) */}
-      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+      <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
         {planBadges.map((badge, idx) => (
           <span
             key={idx}

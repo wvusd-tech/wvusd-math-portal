@@ -472,7 +472,7 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <div className="space-y-8">
+              <div className="space-y-6 max-w-5xl mx-auto">
                 {groupedByPeriod.map(group => {
                   const courseSummary = [...group.courses].join(' / ');
                   const label = group.period === 'Unassigned' ? 'No Period Assigned' : `Period ${group.period}`;
