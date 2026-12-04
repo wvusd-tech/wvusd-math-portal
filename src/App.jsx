@@ -1,0 +1,339 @@
+// src/App.jsx
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { GoogleOAuthProvider } from '@react-oauth/google';
+import { GOOGLE_CLIENT_ID, DISTRICT_LOGO } from './config.js';
+import { fetchMathPortalData, postTeacherComment } from './services/api.js';
+import {
+  saveUserSession,
+  clearUserSession,
+  getStoredSession,
+  STORAGE_KEYS
+} from './utils/authStorage.js';
+import {
+  hasElStatus,
+  hasCombinedPlan,
+  hasHomelessFoster,
+  parsePerfLevel,
+  getLatestSbac
+} from './utils/mathHelpers.js';
+import HeaderBar from './components/HeaderBar.jsx';
+import FilterBar from './components/FilterBar.jsx';
+import StudentCard from './components/StudentCard.jsx';
+import StudentModal from './components/StudentModal.jsx';
+import LoginView from './components/LoginView.jsx';
+import { Loader2, Users } from 'lucide-react';
+
+export default function App() {
+  const [user, setUser] = useState(() => {
+    const session = getStoredSession();
+    return session?.user || null;
+  });
+
+  const [isAuthResolving, setIsAuthResolving] = useState(() => {
+    const session = getStoredSession();
+    return Boolean(session && session.email);
+  });
+
+  const [students, setStudents] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [authError, setAuthError] = useState(null);
+  const [isForbiddenError, setIsForbiddenError] = useState(false);
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSchool, setSelectedSchool] = useState('ALL');
+  const [selectedTeacher, setSelectedTeacher] = useState('ALL');
+  const [selectedPeriod, setSelectedPeriod] = useState('ALL');
+  const [selectedCourse, setSelectedCourse] = useState('ALL');
+  const [sbacLevelFilter, setSbacLevelFilter] = useState('ALL');
+  const [chipFilters, setChipFilters] = useState({
+    el: false,
+    plan504Iep: false,
+    homelessFoster: false,
+    hasComments: false
+  });
+
+  // Active modal student ID (derived from students state so comment updates reflect immediately)
+  const [activeStudentId, setActiveStudentId] = useState(null);
+
+  const activeModalStudent = useMemo(() => {
+    if (!activeStudentId) return null;
+    return students.find(s => s.studentId === activeStudentId) || null;
+  }, [students, activeStudentId]);
+
+  const loadPortalData = useCallback(async (idToken, fallbackName = '', isSilent = false) => {
+    if (!isSilent) setIsLoading(true);
+    setAuthError(null);
+    setIsForbiddenError(false);
+
+    try {
+      const data = await fetchMathPortalData(idToken, fallbackName);
+      saveUserSession(data.user, idToken);
+      setUser(data.user);
+      setStudents(data.students);
+    } catch (err) {
+      if (err?.isForbidden || err?.status === 'Forbidden') {
+        clearUserSession();
+        setUser(null);
+        setStudents([]);
+        setIsForbiddenError(true);
+        setAuthError(err.message || 'Access Denied: Unauthorized account.');
+      } else {
+        setAuthError(err.message || 'Failed to load Math Portal data.');
+      }
+    } finally {
+      setIsLoading(false);
+      setIsAuthResolving(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const session = getStoredSession();
+    if (session && session.credential) {
+      loadPortalData(session.credential, session.name || '', false);
+    } else {
+      setIsAuthResolving(false);
+    }
+  }, [loadPortalData]);
+
+  const handleLoginSuccess = (email, name, credential) => {
+    loadPortalData(credential, name, false);
+  };
+
+  const handleLogout = () => {
+    clearUserSession();
+    setUser(null);
+    setStudents([]);
+    setActiveStudentId(null);
+    setAuthError(null);
+    setIsForbiddenError(false);
+  };
+
+  const handleToggleChip = (key) => {
+    setChipFilters(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedSchool('ALL');
+    setSelectedTeacher('ALL');
+    setSelectedPeriod('ALL');
+    setSelectedCourse('ALL');
+    setSbacLevelFilter('ALL');
+    setChipFilters({
+      el: false,
+      plan504Iep: false,
+      homelessFoster: false,
+      hasComments: false
+    });
+  };
+
+  const handleAddComment = async ({ studentId, context, tags, commentText }) => {
+    const idToken = sessionStorage.getItem(STORAGE_KEYS.CREDENTIAL) || '';
+    const newComment = await postTeacherComment(idToken, {
+      studentId,
+      context,
+      tags,
+      commentText
+    });
+
+    // Immediately prepend the returned comment to that student's comment list in React state
+    setStudents(prev =>
+      prev.map(s => {
+        if (s.studentId !== studentId) return s;
+        return {
+          ...s,
+          comments: [newComment, ...(Array.isArray(s.comments) ? s.comments : [])]
+        };
+      })
+    );
+  };
+
+  // Dropdown options derived from loaded students
+  const filterOptions = useMemo(() => {
+    const schoolSet = new Set();
+    const teacherSet = new Set();
+    const periodSet = new Set();
+    const courseSet = new Set();
+
+    for (const s of students) {
+      if (s.schoolName) schoolSet.add(s.schoolName);
+      for (const sched of s.schedules || []) {
+        if (sched.teacherName) teacherSet.add(sched.teacherName);
+        if (sched.period) periodSet.add(String(sched.period));
+        if (sched.courseTitle) courseSet.add(sched.courseTitle);
+      }
+    }
+
+    return {
+      schools: [...schoolSet].sort(),
+      teachers: [...teacherSet].sort(),
+      periods: [...periodSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+      courses: [...courseSet].sort()
+    };
+  }, [students]);
+
+  // Filtered students list
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    return students.filter(s => {
+      if (q) {
+        const nameMatch = (s.studentName || '').toLowerCase().includes(q);
+        const idMatch = String(s.studentId || '').toLowerCase().includes(q);
+        if (!nameMatch && !idMatch) return false;
+      }
+
+      if (selectedSchool !== 'ALL' && s.schoolName !== selectedSchool) {
+        return false;
+      }
+
+      const scheds = s.schedules || [];
+      if (selectedTeacher !== 'ALL' && !scheds.some(sc => sc.teacherName === selectedTeacher)) {
+        return false;
+      }
+      if (selectedPeriod !== 'ALL' && !scheds.some(sc => String(sc.period) === selectedPeriod)) {
+        return false;
+      }
+      if (selectedCourse !== 'ALL' && !scheds.some(sc => sc.courseTitle === selectedCourse)) {
+        return false;
+      }
+
+      if (sbacLevelFilter !== 'ALL') {
+        const latestSbac = getLatestSbac(s.sbac);
+        const lvl = parsePerfLevel(latestSbac?.performanceLevel);
+        if (sbacLevelFilter === 'NONE') {
+          if (lvl !== null) return false;
+        } else if (String(lvl) !== sbacLevelFilter) {
+          return false;
+        }
+      }
+
+      if (chipFilters.el && !hasElStatus(s.elStatus)) return false;
+      if (chipFilters.plan504Iep && !hasCombinedPlan(s.combinedPlan)) return false;
+      if (chipFilters.homelessFoster && !hasHomelessFoster(s.homelessFoster)) return false;
+      if (chipFilters.hasComments && (!Array.isArray(s.comments) || s.comments.length === 0)) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [
+    students,
+    searchQuery,
+    selectedSchool,
+    selectedTeacher,
+    selectedPeriod,
+    selectedCourse,
+    sbacLevelFilter,
+    chipFilters
+  ]);
+
+  if (isAuthResolving) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-4">
+        <img src={DISTRICT_LOGO} alt="WVUSD Math Portal" className="h-16 w-auto animate-pulse rounded-xl" />
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+          <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+          <span>Verifying session &amp; loading Math Portal...</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+      {!user ? (
+        <LoginView
+          onLoginSuccess={handleLoginSuccess}
+          isLoading={isLoading}
+          authError={authError}
+          isForbiddenError={isForbiddenError}
+        />
+      ) : (
+        <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
+          <HeaderBar
+            user={user}
+            onLogout={handleLogout}
+            selectedSchool={selectedSchool}
+            onSearchSelect={(s) => setActiveStudentId(s.studentId)}
+            students={students}
+          />
+
+          <FilterBar
+            isAdmin={Boolean(user?.isAdmin)}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            schools={filterOptions.schools}
+            selectedSchool={selectedSchool}
+            onSchoolChange={setSelectedSchool}
+            teachers={filterOptions.teachers}
+            selectedTeacher={selectedTeacher}
+            onTeacherChange={setSelectedTeacher}
+            periods={filterOptions.periods}
+            selectedPeriod={selectedPeriod}
+            onPeriodChange={setSelectedPeriod}
+            courses={filterOptions.courses}
+            selectedCourse={selectedCourse}
+            onCourseChange={setSelectedCourse}
+            sbacLevelFilter={sbacLevelFilter}
+            onSbacLevelChange={setSbacLevelFilter}
+            chipFilters={chipFilters}
+            onToggleChip={handleToggleChip}
+            onResetFilters={handleResetFilters}
+            totalCount={students.length}
+            filteredCount={filteredStudents.length}
+          />
+
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            {isLoading ? (
+              <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-500 text-xs font-semibold">
+                <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+                <span>Loading student math records...</span>
+              </div>
+            ) : filteredStudents.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-md mx-auto my-8 space-y-3 shadow-xs">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                  <Users className="w-6 h-6" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-800">No Matching Students</h3>
+                <p className="text-xs text-slate-500">
+                  Try adjusting your search or clearing active filters.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition"
+                >
+                  Clear All Filters
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {filteredStudents.map(student => (
+                  <StudentCard
+                    key={student.studentId}
+                    student={student}
+                    onClick={() => setActiveStudentId(student.studentId)}
+                  />
+                ))}
+              </div>
+            )}
+          </main>
+
+          <footer className="border-t border-slate-200/80 bg-white py-4 text-center text-xs text-slate-400">
+            © 2026 Walnut Valley Unified School District • WVUSD Math Longitudinal &amp; Notes Portal
+          </footer>
+
+          {activeModalStudent && (
+            <StudentModal
+              student={activeModalStudent}
+              onClose={() => setActiveStudentId(null)}
+              onAddComment={handleAddComment}
+            />
+          )}
+        </div>
+      )}
+    </GoogleOAuthProvider>
+  );
+}

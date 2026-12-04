@@ -1,0 +1,120 @@
+// src/services/api.js
+// Client API for WVUSD Math Portal using Google idToken + APP_SECRET_TOKEN
+
+import { APPS_SCRIPT_URL, APP_SECRET_TOKEN } from '../config.js';
+
+function assertConfigured() {
+  if (!APPS_SCRIPT_URL || !APPS_SCRIPT_URL.startsWith('http')) {
+    throw new Error('VITE_APPS_SCRIPT_URL is not configured.');
+  }
+  if (!APP_SECRET_TOKEN) {
+    throw new Error('VITE_APP_SECRET_TOKEN is not configured.');
+  }
+}
+
+function makeForbiddenError(message) {
+  const err = new Error(message || 'Access Denied: Unauthorized account.');
+  err.status = 'Forbidden';
+  err.isForbidden = true;
+  return err;
+}
+
+/**
+ * GET: Fetch student roster, schedules, SBAC, grades, placement tests, and teacher comments.
+ * @param {string} idToken
+ * @param {string} fallbackName
+ * @returns {Promise<{ user: { email: string, name: string, isAdmin: boolean }, students: Array }>}
+ */
+export async function fetchMathPortalData(idToken, fallbackName = '') {
+  assertConfigured();
+
+  if (typeof idToken !== 'string' || idToken.trim().length <= 40 || idToken.includes('@')) {
+    throw makeForbiddenError('Valid Google Sign-In idToken is required.');
+  }
+
+  const url = `${APPS_SCRIPT_URL}?idToken=${encodeURIComponent(idToken.trim())}&token=${encodeURIComponent(APP_SECRET_TOKEN)}`;
+  const response = await fetch(url, {
+    method: 'GET',
+    redirect: 'follow'
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw makeForbiddenError(`Access Denied (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    throw new Error(`Server returned HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+
+  if (!data || data.status === 'Forbidden' || data.status === 403 || data.success === false) {
+    throw makeForbiddenError(data?.message || data?.error || 'Access Denied: Unauthorized request.');
+  }
+
+  if (data.status !== 'ok') {
+    throw new Error(data.message || data.error || 'Failed to load math portal data.');
+  }
+
+  const user = {
+    email: data.user?.email || '',
+    name: data.user?.name || fallbackName || (data.user?.email ? data.user.email.split('@')[0] : 'Staff'),
+    isAdmin: Boolean(data.user?.isAdmin)
+  };
+
+  return {
+    user,
+    students: Array.isArray(data.students) ? data.students : []
+  };
+}
+
+/**
+ * POST: Add a new teacher comment for a student.
+ * Uses text/plain;charset=utf-8 to prevent Apps Script CORS preflight.
+ * @param {string} idToken
+ * @param {{ studentId: string, context: string, tags: string[]|string, commentText: string }} payload
+ * @returns {Promise<object>}
+ */
+export async function postTeacherComment(idToken, { studentId, context, tags, commentText }) {
+  assertConfigured();
+
+  if (typeof idToken !== 'string' || idToken.trim().length <= 40) {
+    throw makeForbiddenError('Valid Google Sign-In session is required to post comments.');
+  }
+
+  const response = await fetch(APPS_SCRIPT_URL, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: {
+      'Content-Type': 'text/plain;charset=utf-8'
+    },
+    body: JSON.stringify({
+      idToken: idToken.trim(),
+      token: APP_SECRET_TOKEN,
+      studentId,
+      context,
+      tags,
+      commentText
+    })
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw makeForbiddenError(`Access Denied (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    throw new Error(`Server returned HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+
+  if (!data || data.status === 'Forbidden' || data.status === 403) {
+    throw makeForbiddenError(data?.message || data?.error || 'Access Denied: Unauthorized request.');
+  }
+
+  if (data.status !== 'ok' || !data.comment) {
+    throw new Error(data.message || data.error || 'Failed to save teacher comment.');
+  }
+
+  return data.comment;
+}
