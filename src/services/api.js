@@ -20,19 +20,25 @@ function makeForbiddenError(message) {
 }
 
 /**
- * GET: Fetch student roster, schedules, SBAC, grades, placement tests, and teacher comments.
+ * GET: Fetch student roster / directory / search / impersonate data.
  * @param {string} idToken
- * @param {string} fallbackName
- * @returns {Promise<{ user: { email: string, name: string, isAdmin: boolean }, students: Array }>}
+ * @param {{ fallbackName?: string, search?: string, impersonate?: string }} options
  */
-export async function fetchMathPortalData(idToken, fallbackName = '') {
+export async function fetchMathPortalData(idToken, { fallbackName = '', search = '', impersonate = '' } = {}) {
   assertConfigured();
 
   if (typeof idToken !== 'string' || idToken.trim().length <= 40 || idToken.includes('@')) {
     throw makeForbiddenError('Valid Google Sign-In idToken is required.');
   }
 
-  const url = `${APPS_SCRIPT_URL}?idToken=${encodeURIComponent(idToken.trim())}&token=${encodeURIComponent(APP_SECRET_TOKEN)}`;
+  let url = `${APPS_SCRIPT_URL}?idToken=${encodeURIComponent(idToken.trim())}&token=${encodeURIComponent(APP_SECRET_TOKEN)}`;
+  if (search && search.trim()) {
+    url += `&search=${encodeURIComponent(search.trim())}`;
+  }
+  if (impersonate && impersonate.trim()) {
+    url += `&impersonate=${encodeURIComponent(impersonate.trim())}`;
+  }
+
   const response = await fetch(url, {
     method: 'GET',
     redirect: 'follow'
@@ -64,7 +70,12 @@ export async function fetchMathPortalData(idToken, fallbackName = '') {
 
   return {
     user,
-    students: Array.isArray(data.students) ? data.students : []
+    mode: data.mode || (user.isAdmin ? 'directory' : 'teacher'),
+    students: Array.isArray(data.students) ? data.students : [],
+    directory: data.directory || null,
+    totalMatches: typeof data.totalMatches === 'number' ? data.totalMatches : null,
+    capped: Boolean(data.capped),
+    impersonating: data.impersonating || null
   };
 }
 

@@ -17,11 +17,12 @@ import {
   getLatestSbac
 } from './utils/mathHelpers.js';
 import HeaderBar from './components/HeaderBar.jsx';
+import AdminControlBar from './components/AdminControlBar.jsx';
 import FilterBar from './components/FilterBar.jsx';
 import StudentCard from './components/StudentCard.jsx';
 import StudentModal from './components/StudentModal.jsx';
 import LoginView from './components/LoginView.jsx';
-import { Loader2, Users } from 'lucide-react';
+import { Loader2, Users, Search } from 'lucide-react';
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -35,6 +36,13 @@ export default function App() {
   });
 
   const [students, setStudents] = useState([]);
+  const [mode, setMode] = useState('teacher'); // 'teacher' | 'directory' | 'search' | 'impersonate'
+  const [directory, setDirectory] = useState(null);
+  const [impersonating, setImpersonating] = useState(null);
+  const [totalMatches, setTotalMatches] = useState(null);
+  const [capped, setCapped] = useState(false);
+  const [activeSearchTerm, setActiveSearchTerm] = useState('');
+
   const [isLoading, setIsLoading] = useState(false);
   const [authError, setAuthError] = useState(null);
   const [isForbiddenError, setIsForbiddenError] = useState(false);
@@ -61,59 +69,7 @@ export default function App() {
     return students.find(s => s.studentId === activeStudentId) || null;
   }, [students, activeStudentId]);
 
-  const loadPortalData = useCallback(async (idToken, fallbackName = '', isSilent = false) => {
-    if (!isSilent) setIsLoading(true);
-    setAuthError(null);
-    setIsForbiddenError(false);
-
-    try {
-      const data = await fetchMathPortalData(idToken, fallbackName);
-      saveUserSession(data.user, idToken);
-      setUser(data.user);
-      setStudents(data.students);
-    } catch (err) {
-      if (err?.isForbidden || err?.status === 'Forbidden') {
-        clearUserSession();
-        setUser(null);
-        setStudents([]);
-        setIsForbiddenError(true);
-        setAuthError(err.message || 'Access Denied: Unauthorized account.');
-      } else {
-        setAuthError(err.message || 'Failed to load Math Portal data.');
-      }
-    } finally {
-      setIsLoading(false);
-      setIsAuthResolving(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const session = getStoredSession();
-    if (session && session.credential) {
-      loadPortalData(session.credential, session.name || '', false);
-    } else {
-      setIsAuthResolving(false);
-    }
-  }, [loadPortalData]);
-
-  const handleLoginSuccess = (email, name, credential) => {
-    loadPortalData(credential, name, false);
-  };
-
-  const handleLogout = () => {
-    clearUserSession();
-    setUser(null);
-    setStudents([]);
-    setActiveStudentId(null);
-    setAuthError(null);
-    setIsForbiddenError(false);
-  };
-
-  const handleToggleChip = (key) => {
-    setChipFilters(prev => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const handleResetFilters = () => {
+  const handleResetFilters = useCallback(() => {
     setSearchQuery('');
     setSelectedSchool('ALL');
     setSelectedTeacher('ALL');
@@ -126,6 +82,94 @@ export default function App() {
       homelessFoster: false,
       hasComments: false
     });
+  }, []);
+
+  const loadPortalData = useCallback(async (idToken, { fallbackName = '', search = '', impersonate = '' } = {}) => {
+    setIsLoading(true);
+    setAuthError(null);
+    setIsForbiddenError(false);
+
+    try {
+      const data = await fetchMathPortalData(idToken, { fallbackName, search, impersonate });
+      saveUserSession(data.user, idToken);
+      setUser(data.user);
+      setMode(data.mode);
+      setStudents(data.students);
+      if (data.directory) {
+        setDirectory(data.directory);
+      }
+      setImpersonating(data.impersonating || null);
+      setTotalMatches(data.totalMatches);
+      setCapped(data.capped);
+      setActiveSearchTerm(search || '');
+      handleResetFilters();
+    } catch (err) {
+      if (err?.isForbidden || err?.status === 'Forbidden') {
+        clearUserSession();
+        setUser(null);
+        setStudents([]);
+        setDirectory(null);
+        setIsForbiddenError(true);
+        setAuthError(err.message || 'Access Denied: Unauthorized account.');
+      } else {
+        setAuthError(err.message || 'Failed to load Math Portal data.');
+      }
+    } finally {
+      setIsLoading(false);
+      setIsAuthResolving(false);
+    }
+  }, [handleResetFilters]);
+
+  useEffect(() => {
+    const session = getStoredSession();
+    if (session && session.credential) {
+      loadPortalData(session.credential, { fallbackName: session.name || '' });
+    } else {
+      setIsAuthResolving(false);
+    }
+  }, [loadPortalData]);
+
+  const handleLoginSuccess = (email, name, credential) => {
+    loadPortalData(credential, { fallbackName: name });
+  };
+
+  const handleLogout = () => {
+    clearUserSession();
+    setUser(null);
+    setStudents([]);
+    setDirectory(null);
+    setMode('teacher');
+    setImpersonating(null);
+    setTotalMatches(null);
+    setCapped(false);
+    setActiveSearchTerm('');
+    setActiveStudentId(null);
+    setAuthError(null);
+    setIsForbiddenError(false);
+  };
+
+  const handleAdminGlobalSearch = (query) => {
+    const idToken = sessionStorage.getItem(STORAGE_KEYS.CREDENTIAL) || '';
+    loadPortalData(idToken, { search: query });
+  };
+
+  const handleAdminImpersonate = (teacherEmail) => {
+    const idToken = sessionStorage.getItem(STORAGE_KEYS.CREDENTIAL) || '';
+    loadPortalData(idToken, { impersonate: teacherEmail });
+  };
+
+  const handleClearAdminSelection = () => {
+    setMode('directory');
+    setStudents([]);
+    setImpersonating(null);
+    setTotalMatches(null);
+    setCapped(false);
+    setActiveSearchTerm('');
+    handleResetFilters();
+  };
+
+  const handleToggleChip = (key) => {
+    setChipFilters(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleAddComment = async ({ studentId, context, tags, commentText }) => {
@@ -137,7 +181,6 @@ export default function App() {
       commentText
     });
 
-    // Immediately prepend the returned comment to that student's comment list in React state
     setStudents(prev =>
       prev.map(s => {
         if (s.studentId !== studentId) return s;
@@ -260,36 +303,63 @@ export default function App() {
             students={students}
           />
 
-          <FilterBar
-            isAdmin={Boolean(user?.isAdmin)}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            schools={filterOptions.schools}
-            selectedSchool={selectedSchool}
-            onSchoolChange={setSelectedSchool}
-            teachers={filterOptions.teachers}
-            selectedTeacher={selectedTeacher}
-            onTeacherChange={setSelectedTeacher}
-            periods={filterOptions.periods}
-            selectedPeriod={selectedPeriod}
-            onPeriodChange={setSelectedPeriod}
-            courses={filterOptions.courses}
-            selectedCourse={selectedCourse}
-            onCourseChange={setSelectedCourse}
-            sbacLevelFilter={sbacLevelFilter}
-            onSbacLevelChange={setSbacLevelFilter}
-            chipFilters={chipFilters}
-            onToggleChip={handleToggleChip}
-            onResetFilters={handleResetFilters}
-            totalCount={students.length}
-            filteredCount={filteredStudents.length}
-          />
+          {user.isAdmin && (
+            <AdminControlBar
+              directory={directory}
+              mode={mode}
+              impersonating={impersonating}
+              capped={capped}
+              totalMatches={totalMatches}
+              activeSearchTerm={activeSearchTerm}
+              isFetching={isLoading}
+              onGlobalSearch={handleAdminGlobalSearch}
+              onImpersonateTeacher={handleAdminImpersonate}
+              onClearAdminSelection={handleClearAdminSelection}
+            />
+          )}
+
+          {(students.length > 0 || !user.isAdmin) && (
+            <FilterBar
+              isAdmin={Boolean(user?.isAdmin)}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              schools={filterOptions.schools}
+              selectedSchool={selectedSchool}
+              onSchoolChange={setSelectedSchool}
+              teachers={filterOptions.teachers}
+              selectedTeacher={selectedTeacher}
+              onTeacherChange={setSelectedTeacher}
+              periods={filterOptions.periods}
+              selectedPeriod={selectedPeriod}
+              onPeriodChange={setSelectedPeriod}
+              courses={filterOptions.courses}
+              selectedCourse={selectedCourse}
+              onCourseChange={setSelectedCourse}
+              sbacLevelFilter={sbacLevelFilter}
+              onSbacLevelChange={setSbacLevelFilter}
+              chipFilters={chipFilters}
+              onToggleChip={handleToggleChip}
+              onResetFilters={handleResetFilters}
+              totalCount={students.length}
+              filteredCount={filteredStudents.length}
+            />
+          )}
 
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
             {isLoading ? (
               <div className="flex flex-col items-center justify-center py-20 gap-3 text-slate-500 text-xs font-semibold">
                 <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
                 <span>Loading student math records...</span>
+              </div>
+            ) : user.isAdmin && mode === 'directory' && students.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-lg mx-auto my-10 space-y-3 shadow-xs">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+                  <Search className="w-6 h-6" />
+                </div>
+                <h3 className="text-base font-bold text-slate-900">Admin Directory Ready</h3>
+                <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                  Search for a student above or select a school and teacher to view their math roster.
+                </p>
               </div>
             ) : filteredStudents.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-md mx-auto my-8 space-y-3 shadow-xs">
@@ -298,15 +368,19 @@ export default function App() {
                 </div>
                 <h3 className="text-sm font-bold text-slate-800">No Matching Students</h3>
                 <p className="text-xs text-slate-500">
-                  Try adjusting your search or clearing active filters.
+                  {students.length === 0
+                    ? 'No student records were returned for this selection.'
+                    : 'Try adjusting your search or clearing active filters.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition"
-                >
-                  Clear All Filters
-                </button>
+                {students.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition"
+                  >
+                    Clear All Filters
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
