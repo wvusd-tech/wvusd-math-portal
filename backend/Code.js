@@ -1,10 +1,20 @@
 /**
- * WVUSD Math History & Placement Portal - Backend API (Hybrid Admin + SPED View-Only + 2-Stage Hydration)
+ * WVUSD Math History & Placement Portal - Backend API
+ * Hybrid Admin + SPED View-Only + 2-Stage Hydration + Nightly Drive JSON Cache
  * Tabs: ROSTER, CURRENT_SCHEDULE, SBAC, GRADES, TEACHER COMMENTS, PLACEMENT_TESTS
  */
 
 const ALLOWED_DOMAIN = 'wvusd.org';
 const MAX_SEARCH_RESULTS = 50;
+const CACHE_FOLDER_ID = '1EQP3lEgCHzYldD9TPqaBOWkH7KA5CVSf';
+
+const CACHE_KEYS = {
+  META: 'CACHE_FILE_META',
+  SBAC: 'CACHE_FILE_SBAC',
+  GRADES: 'CACHE_FILE_GRADES',
+  PLACEMENTS: 'CACHE_FILE_PLACEMENTS',
+  UPDATED_AT: 'CACHE_UPDATED_AT'
+};
 
 // ==========================================
 // 1. AUTHENTICATION & HELPERS
@@ -66,6 +76,118 @@ function readSheetRows_(ss, names) {
   return readSheetRange_(ss, names, false);
 }
 
+// ==========================================
+// 1B. DRIVE JSON CACHE HELPERS & NIGHTLY BUILDER
+// ==========================================
+function writeCacheFile_(folder, props, propKey, fileName, dataObj) {
+  const jsonStr = JSON.stringify(dataObj);
+  const existingId = props.getProperty(propKey);
+  if (existingId) {
+    try {
+      const existingFile = DriveApp.getFileById(existingId);
+      existingFile.setContent(jsonStr);
+      return existingId;
+    } catch (e) {
+      // File may have been deleted; recreate below
+    }
+  }
+
+  const files = folder.getFilesByName(fileName);
+  if (files.hasNext()) {
+    const file = files.next();
+    file.setContent(jsonStr);
+    props.setProperty(propKey, file.getId());
+    return file.getId();
+  }
+
+  const created = folder.createFile(fileName, jsonStr, MimeType.PLAIN_TEXT);
+  props.setProperty(propKey, created.getId());
+  return created.getId();
+}
+
+function readCacheJson_(propKey) {
+  try {
+    const fileId = PropertiesService.getScriptProperties().getProperty(propKey);
+    if (!fileId) return null;
+    const text = DriveApp.getFileById(fileId).getBlob().getDataAsString();
+    return text ? JSON.parse(text) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Run manually once (to grant Drive permissions & warm cache) and schedule
+ * on a daily Time-Driven Trigger (e.g. 2:00 AM - 3:00 AM).
+ */
+function rebuildStaticCache() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const folder = DriveApp.getFolderById(CACHE_FOLDER_ID);
+  const props = PropertiesService.getScriptProperties();
+
+  const rosterAll = readSheetRange_(ss, ['ROSTER'], true);
+  const rosterHeader = rosterAll.length > 0 ? rosterAll[0] : [];
+  const rosterRows = rosterAll.length > 1 ? rosterAll.slice(1) : [];
+  const scheduleRows = readSheetRows_(ss, ['CURRENT_SCHEDULE']);
+
+  const sbacAll = readSbacMap_(ss, null);
+  const gradesAll = readGradesMap_(ss, null);
+  const placementsAll = readPlacementsMap_(ss, null);
+
+  writeCacheFile_(folder, props, CACHE_KEYS.META, 'math_portal_meta.json', {
+    rosterHeader: rosterHeader,
+    rosterRows: rosterRows,
+    scheduleRows: scheduleRows
+  });
+  writeCacheFile_(folder, props, CACHE_KEYS.SBAC, 'math_portal_sbac.json', sbacAll);
+  writeCacheFile_(folder, props, CACHE_KEYS.GRADES, 'math_portal_grades.json', gradesAll);
+  writeCacheFile_(folder, props, CACHE_KEYS.PLACEMENTS, 'math_portal_placements.json', placementsAll);
+  props.setProperty(CACHE_KEYS.UPDATED_AT, new Date().toISOString());
+}
+
+function filterMapByIds_(fullMap, allowedStudentIds) {
+  if (!allowedStudentIds) return fullMap;
+  const out = {};
+  allowedStudentIds.forEach(id => {
+    if (fullMap[id]) out[id] = fullMap[id];
+  });
+  return out;
+}
+
+function getSbacData_(ss, allowedStudentIds) {
+  const cached = readCacheJson_(CACHE_KEYS.SBAC);
+  if (cached) return filterMapByIds_(cached, allowedStudentIds);
+  return readSbacMap_(ss, allowedStudentIds);
+}
+
+function getGradesData_(ss, allowedStudentIds) {
+  const cached = readCacheJson_(CACHE_KEYS.GRADES);
+  if (cached) return filterMapByIds_(cached, allowedStudentIds);
+  return readGradesMap_(ss, allowedStudentIds);
+}
+
+function getPlacementsData_(ss, allowedStudentIds) {
+  const cached = readCacheJson_(CACHE_KEYS.PLACEMENTS);
+  if (cached) return filterMapByIds_(cached, allowedStudentIds);
+  return readPlacementsMap_(ss, allowedStudentIds);
+}
+
+function getMetaData_(ss) {
+  const cached = readCacheJson_(CACHE_KEYS.META);
+  if (cached && Array.isArray(cached.rosterRows) && Array.isArray(cached.scheduleRows)) {
+    return cached;
+  }
+  const rosterAll = readSheetRange_(ss, ['ROSTER'], true);
+  return {
+    rosterHeader: rosterAll.length > 0 ? rosterAll[0] : [],
+    rosterRows: rosterAll.length > 1 ? rosterAll.slice(1) : [],
+    scheduleRows: readSheetRows_(ss, ['CURRENT_SCHEDULE'])
+  };
+}
+
+// ==========================================
+// 1C. SHEET PARSERS
+// ==========================================
 function readSbacMap_(ss, allowedStudentIds) {
   const sbacByStudent = {};
   readSheetRows_(ss, ['SBAC']).forEach(r => {
@@ -160,9 +282,9 @@ function buildStudentPayload_(ss, rosterRows, scheduleRows, allowedStudentIds, f
     });
   });
 
-  const sbacByStudent = rosterOnly ? {} : readSbacMap_(ss, allowedStudentIds);
-  const gradesByStudent = rosterOnly ? {} : readGradesMap_(ss, allowedStudentIds);
-  const placementByStudent = rosterOnly ? {} : readPlacementsMap_(ss, allowedStudentIds);
+  const sbacByStudent = rosterOnly ? {} : getSbacData_(ss, allowedStudentIds);
+  const gradesByStudent = rosterOnly ? {} : getGradesData_(ss, allowedStudentIds);
+  const placementByStudent = rosterOnly ? {} : getPlacementsData_(ss, allowedStudentIds);
   const commentsByStudent = readCommentsMap_(ss, allowedStudentIds);
 
   const students = [];
@@ -214,9 +336,9 @@ function doGet(e) {
       const idList = idsParam ? idsParam.split(',').map(s => s.trim()).filter(Boolean) : [];
       const allowedSet = idList.length > 0 ? new Set(idList) : null;
       let dataByStudent = {};
-      if (part === 'sbac') dataByStudent = readSbacMap_(ss, allowedSet);
-      else if (part === 'grades') dataByStudent = readGradesMap_(ss, allowedSet);
-      else if (part === 'placements') dataByStudent = readPlacementsMap_(ss, allowedSet);
+      if (part === 'sbac') dataByStudent = getSbacData_(ss, allowedSet);
+      else if (part === 'grades') dataByStudent = getGradesData_(ss, allowedSet);
+      else if (part === 'placements') dataByStudent = getPlacementsData_(ss, allowedSet);
 
       return jsonResponse_({
         status: 'ok',
@@ -225,10 +347,10 @@ function doGet(e) {
       });
     }
 
-    const rosterAll = readSheetRange_(ss, ['ROSTER'], true);
-    const rosterHeader = rosterAll.length > 0 ? rosterAll[0] : [];
-    const rosterRows = rosterAll.length > 1 ? rosterAll.slice(1) : [];
-    const scheduleRows = readSheetRows_(ss, ['CURRENT_SCHEDULE']);
+    const meta = getMetaData_(ss);
+    const rosterHeader = meta.rosterHeader || [];
+    const rosterRows = meta.rosterRows || [];
+    const scheduleRows = meta.scheduleRows || [];
     const rosterOnly = part === 'roster';
 
     // Check Admin access (ROSTER!L2:L, index 11)
@@ -433,12 +555,13 @@ function doPost(e) {
     }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const rosterRows = readSheetRows_(ss, ['ROSTER']);
+    const meta = getMetaData_(ss);
+    const rosterRows = meta.rosterRows || [];
     const isAdmin = rosterRows.some(r => String(r[11] || '').toLowerCase().trim() === user.email);
 
     let isAssignedTeacher = false;
     if (!isAdmin) {
-      const scheduleRows = readSheetRows_(ss, ['CURRENT_SCHEDULE']);
+      const scheduleRows = meta.scheduleRows || [];
       isAssignedTeacher = scheduleRows.some(
         r => String(r[0] || '').trim() === studentId && String(r[4] || '').toLowerCase().trim() === user.email
       );
