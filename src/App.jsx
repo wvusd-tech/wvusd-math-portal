@@ -122,7 +122,7 @@ export default function App() {
     }
   }, []);
 
-  const loadPortalData = useCallback(async (idToken, { fallbackName = '', search = '', impersonate = '', ids = [] } = {}) => {
+  const loadPortalData = useCallback(async (idToken, { fallbackName = '', search = '', impersonate = '', ids = [], overrideTotal = null, overrideCapped = false } = {}) => {
     setIsLoading(true);
     setIsHydrating(false);
     setAuthError(null);
@@ -148,8 +148,8 @@ export default function App() {
         setOverview(data.overview);
       }
       setImpersonating(data.impersonating || null);
-      setTotalMatches(data.totalMatches);
-      setCapped(data.capped);
+      setTotalMatches(overrideTotal !== null ? overrideTotal : data.totalMatches);
+      setCapped(overrideCapped || data.capped);
       setActiveSearchTerm(search || '');
       handleResetFilters();
 
@@ -254,7 +254,12 @@ export default function App() {
     if (!idToken || !Array.isArray(ids) || ids.length === 0) return;
     setDrillDownLabel(label);
     setDrillDownSort(sortBy);
-    loadPortalData(idToken, { ids });
+    const cappedIds = ids.slice(0, 200);
+    loadPortalData(idToken, {
+      ids: cappedIds,
+      overrideTotal: ids.length,
+      overrideCapped: ids.length > 200
+    });
   };
 
   const handleClearAdminSelection = () => {
