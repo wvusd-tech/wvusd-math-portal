@@ -137,17 +137,19 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
     };
   }, [schoolGradeCohort]);
 
-  // Apply active subgroup + pathway filter
+  // Apply active subgroup + pathway filter (sorted Grade descending 12 -> 6 so Page 1 shows seniors first)
   const filteredCohort = useMemo(() => {
-    return schoolGradeCohort.filter(s => {
-      if (activeSubgroup === 'SPED' && !isSpedFlag(s.p)) return false;
-      if (activeSubgroup === '504' && !is504Flag(s.p)) return false;
-      if (activeSubgroup === 'EL' && !hasElStatus(s.el)) return false;
-      if (activeSubgroup === 'HF' && !hasHomelessFoster(s.hf)) return false;
-      if (activeSubgroup === 'DF' && !s.df) return false;
-      if (activePathway && classifyPathway(s.c, s.g) !== activePathway) return false;
-      return true;
-    });
+    return schoolGradeCohort
+      .filter(s => {
+        if (activeSubgroup === 'SPED' && !isSpedFlag(s.p)) return false;
+        if (activeSubgroup === '504' && !is504Flag(s.p)) return false;
+        if (activeSubgroup === 'EL' && !hasElStatus(s.el)) return false;
+        if (activeSubgroup === 'HF' && !hasHomelessFoster(s.hf)) return false;
+        if (activeSubgroup === 'DF' && !s.df) return false;
+        if (activePathway && classifyPathway(s.c, s.g) !== activePathway) return false;
+        return true;
+      })
+      .sort((a, b) => (b.g || 0) - (a.g || 0));
   }, [schoolGradeCohort, activeSubgroup, activePathway]);
 
   // KPI metrics + Pathway distribution + Horizontal Course Table
@@ -518,7 +520,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                 key={bucket.label}
                 type="button"
                 disabled={bucket.ids.length === 0}
-                onClick={() => onDrillDown(`${bucket.label} (${scopeLabel})`, bucket.ids, 'subject')}
+                onClick={() => onDrillDown(`${bucket.label} (${scopeLabel})`, bucket.ids, 'grade')}
                 className={`text-left p-3.5 rounded-xl border transition-all disabled:opacity-50 disabled:cursor-default ${bucket.cls}`}
               >
                 <div className="flex items-baseline justify-between gap-2">
