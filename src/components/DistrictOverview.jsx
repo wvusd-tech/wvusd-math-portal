@@ -212,7 +212,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
       if (hasElStatus(s.el)) row.elIds.push(s.id);
       if (s.sbac === 1 || s.sbac === 2) row.sbacLowIds.push(s.id);
       if (s.df) row.dfIds.push(s.id);
-      if (met < 3) row.agShortIds.push(s.id);
+      if (s.g >= 9 && (typeof s.agMet !== 'number' || s.agMet < 3)) row.agShortIds.push(s.id);
     }
 
     const courses = [...courseMap.values()].sort((a, b) => {
