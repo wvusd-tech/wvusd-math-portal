@@ -87,7 +87,7 @@ function is504Flag(p) {
 
 export default function DistrictOverview({ overview = [], onDrillDown }) {
   const [selectedSchool, setSelectedSchool] = useState('ALL');
-  const [selectedGrade, setSelectedGrade] = useState(9); // Default to Grade 9 placement view
+  const [selectedGrade, setSelectedGrade] = useState('ALL'); // Default to All (6-12)
   const [activeSubgroup, setActiveSubgroup] = useState(null); // 'SPED' | '504' | 'EL' | 'HF' | 'DF' | null
 
   const schoolsList = useMemo(() => {

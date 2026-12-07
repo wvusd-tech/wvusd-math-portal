@@ -371,6 +371,43 @@ export default function App() {
     chipFilters
   ]);
 
+  const alphabeticalStudents = useMemo(() => {
+    return [...filteredStudents].sort((a, b) =>
+      String(a.studentName || '').localeCompare(String(b.studentName || ''))
+    );
+  }, [filteredStudents]);
+
+  const drillDownSummary = useMemo(() => {
+    if (!drillDownLabel || filteredStudents.length === 0) return null;
+    const schoolCounts = {};
+    let spedCount = 0;
+    let elCount = 0;
+    let lowSbacCount = 0;
+
+    for (const s of filteredStudents) {
+      const sch = s.schoolName || 'Unknown';
+      schoolCounts[sch] = (schoolCounts[sch] || 0) + 1;
+      if (hasCombinedPlan(s)) spedCount++;
+      if (hasElStatus(s.elStatus)) elCount++;
+      const latest = getLatestSbac(s.sbac);
+      const lvl = parsePerfLevel(latest?.performanceLevel);
+      if (lvl === 1 || lvl === 2) lowSbacCount++;
+    }
+
+    const schoolText = Object.entries(schoolCounts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => `${name} (${count})`)
+      .join(' • ');
+
+    return {
+      total: filteredStudents.length,
+      schoolText,
+      spedCount,
+      elCount,
+      lowSbacCount
+    };
+  }, [drillDownLabel, filteredStudents]);
+
   const groupedByPeriod = useMemo(() => {
     const groups = new Map();
     for (const s of filteredStudents) {
@@ -484,25 +521,53 @@ export default function App() {
 
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
             {drillDownLabel && students.length > 0 && (
-              <div className="mb-4 max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs shadow-xs">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleClearAdminSelection}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold transition-colors"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back to Overview</span>
-                  </button>
-                  <span className="text-slate-300">
-                    Viewing: <strong className="text-white">{drillDownLabel}</strong>
-                    {capped && typeof totalMatches === 'number' && (
-                      <span className="ml-2 text-amber-300 font-semibold">
-                        (Showing first 200 of {totalMatches})
-                      </span>
-                    )}
-                  </span>
+              <div className="mb-5 max-w-5xl mx-auto rounded-2xl bg-slate-900 text-white p-4 shadow-sm space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleClearAdminSelection}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back to Overview</span>
+                    </button>
+                    <div>
+                      <div className="text-sm font-extrabold text-white">
+                        {drillDownLabel}
+                      </div>
+                      {drillDownSummary && (
+                        <div className="text-xs text-slate-300 mt-0.5">
+                          {drillDownSummary.total} {drillDownSummary.total === 1 ? 'student' : 'students'} (Alphabetical A–Z)
+                          {drillDownSummary.schoolText ? ` • ${drillDownSummary.schoolText}` : ''}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {capped && typeof totalMatches === 'number' && (
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-500/30 text-[11px] font-semibold">
+                      Showing first 200 of {totalMatches}
+                    </span>
+                  )}
                 </div>
+
+                {drillDownSummary && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800 text-[11px] text-slate-300">
+                    <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                      504/IEP: <strong className="text-white">{drillDownSummary.spedCount}</strong>
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                      EL: <strong className="text-white">{drillDownSummary.elCount}</strong>
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                      SBAC L1–L2: <strong className="text-white">{drillDownSummary.lowSbacCount}</strong>
+                    </span>
+                    <span className="text-slate-400 ml-auto hidden sm:inline">
+                      Click any student row to view full math history &amp; notes
+                    </span>
+                  </div>
+                )}
               </div>
             )}
             {isHydrating && (
@@ -571,6 +636,17 @@ export default function App() {
                     Clear All Filters
                   </button>
                 )}
+              </div>
+            ) : drillDownLabel ? (
+              <div className="max-w-5xl mx-auto bg-white rounded-2xl border border-slate-200/90 shadow-xs divide-y divide-slate-100 overflow-hidden">
+                {alphabeticalStudents.map(student => (
+                  <StudentCard
+                    key={student.studentId}
+                    student={student}
+                    showSchoolLogo={true}
+                    onClick={() => setActiveStudentId(student.studentId)}
+                  />
+                ))}
               </div>
             ) : (
               <div className="space-y-6 max-w-5xl mx-auto">

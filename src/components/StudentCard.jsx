@@ -1,6 +1,6 @@
 // src/components/StudentCard.jsx
 import React from 'react';
-import { PERFORMANCE_LEVELS } from '../config.js';
+import { PERFORMANCE_LEVELS, getSiteLogo } from '../config.js';
 import {
   hasElStatus,
   getPlanBadges,
@@ -18,19 +18,23 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-export default function StudentCard({ student, onClick }) {
+export default function StudentCard({ student, onClick, showSchoolLogo = false }) {
   if (!student) return null;
 
   const {
     studentId = '—',
     studentName = 'Unknown Student',
     grade = '—',
+    schoolName = '',
     elStatus = '',
     homelessFoster = '',
+    schedules = [],
     sbac = [],
     grades = [],
     comments = []
   } = student;
+
+  const siteLogo = showSchoolLogo ? getSiteLogo(schoolName || schedules[0]?.schoolName) : null;
 
   const latestSbac = getLatestSbac(sbac);
   const latestLevel = parsePerfLevel(latestSbac?.performanceLevel);
@@ -62,8 +66,16 @@ export default function StudentCard({ student, onClick }) {
       onClick={onClick}
       className="group px-3.5 py-2 hover:bg-blue-50/50 transition-colors cursor-pointer flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3"
     >
-      {/* Left: Name, ID, Grade */}
+      {/* Left: Optional School Logo (District Admin Drill-Down) + Name, ID, Grade */}
       <div className="flex items-center gap-2 min-w-0 w-full sm:w-72 shrink-0">
+        {siteLogo && (
+          <img
+            src={siteLogo}
+            alt={schoolName || 'School'}
+            title={schoolName || ''}
+            className="w-6 h-6 object-contain shrink-0 rounded"
+          />
+        )}
         <span className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate">
           {studentName}
         </span>
