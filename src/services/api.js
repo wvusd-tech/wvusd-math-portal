@@ -76,7 +76,7 @@ async function fetchJsonWithTimeout(url, timeoutMs = 120000) {
  */
 export async function fetchMathPortalData(
   idToken,
-  { fallbackName = '', search = '', impersonate = '', part = '' } = {}
+  { fallbackName = '', search = '', impersonate = '', part = '', ids = [] } = {}
 ) {
   assertConfigured();
 
@@ -94,6 +94,9 @@ export async function fetchMathPortalData(
   if (part && part.trim()) {
     url += `&part=${encodeURIComponent(part.trim())}`;
   }
+  if (Array.isArray(ids) && ids.length > 0) {
+    url += `&ids=${encodeURIComponent(ids.join(','))}`;
+  }
 
   const data = await fetchJsonWithTimeout(url, 120000);
 
@@ -101,6 +104,7 @@ export async function fetchMathPortalData(
     email: data.user?.email || '',
     name: data.user?.name || fallbackName || (data.user?.email ? data.user.email.split('@')[0] : 'Staff'),
     isAdmin: Boolean(data.user?.isAdmin),
+    isDistrictAdmin: Boolean(data.user?.isDistrictAdmin),
     isSped: Boolean(data.user?.isSped),
     spedSites: Array.isArray(data.user?.spedSites) ? data.user.spedSites : [],
     canComment: data.user?.canComment !== undefined ? Boolean(data.user.canComment) : !data.user?.isSped
@@ -108,7 +112,7 @@ export async function fetchMathPortalData(
 
   const fallbackMode = impersonate && impersonate.trim()
     ? 'impersonate'
-    : search && search.trim()
+    : (search && search.trim()) || (Array.isArray(ids) && ids.length > 0)
       ? 'search'
       : user.isAdmin
         ? 'directory'
@@ -121,6 +125,7 @@ export async function fetchMathPortalData(
     mode: data.mode || fallbackMode,
     students: Array.isArray(data.students) ? data.students : [],
     directory: data.directory || null,
+    overview: Array.isArray(data.overview) ? data.overview : null,
     totalMatches: typeof data.totalMatches === 'number' ? data.totalMatches : null,
     capped: Boolean(data.capped),
     impersonating: data.impersonating || null

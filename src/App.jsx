@@ -18,12 +18,13 @@ import {
 } from './utils/mathHelpers.js';
 import HeaderBar from './components/HeaderBar.jsx';
 import AdminControlBar from './components/AdminControlBar.jsx';
+import DistrictOverview from './components/DistrictOverview.jsx';
 import FilterBar from './components/FilterBar.jsx';
 import StudentCard from './components/StudentCard.jsx';
 import StudentModal from './components/StudentModal.jsx';
 import LoginView from './components/LoginView.jsx';
 import { jwtDecode } from 'jwt-decode';
-import { Loader2, Users, Search, AlertCircle, X } from 'lucide-react';
+import { Loader2, Users, Search, AlertCircle, X, ArrowLeft } from 'lucide-react';
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -37,8 +38,10 @@ export default function App() {
   });
 
   const [students, setStudents] = useState([]);
-  const [mode, setMode] = useState('teacher'); // 'teacher' | 'directory' | 'search' | 'impersonate'
+  const [mode, setMode] = useState('teacher'); // 'teacher' | 'directory' | 'search' | 'impersonate' | 'sped'
   const [directory, setDirectory] = useState(null);
+  const [overview, setOverview] = useState(null);
+  const [drillDownLabel, setDrillDownLabel] = useState('');
   const [impersonating, setImpersonating] = useState(null);
   const [totalMatches, setTotalMatches] = useState(null);
   const [capped, setCapped] = useState(false);
@@ -118,7 +121,7 @@ export default function App() {
     }
   }, []);
 
-  const loadPortalData = useCallback(async (idToken, { fallbackName = '', search = '', impersonate = '' } = {}) => {
+  const loadPortalData = useCallback(async (idToken, { fallbackName = '', search = '', impersonate = '', ids = [] } = {}) => {
     setIsLoading(true);
     setIsHydrating(false);
     setAuthError(null);
@@ -130,6 +133,7 @@ export default function App() {
         fallbackName,
         search,
         impersonate,
+        ids,
         part: 'roster'
       });
       saveUserSession(data.user, idToken);
@@ -138,6 +142,9 @@ export default function App() {
       setStudents(data.students);
       if (data.directory) {
         setDirectory(data.directory);
+      }
+      if (data.overview) {
+        setOverview(data.overview);
       }
       setImpersonating(data.impersonating || null);
       setTotalMatches(data.totalMatches);
@@ -195,6 +202,8 @@ export default function App() {
     setUser(null);
     setStudents([]);
     setDirectory(null);
+    setOverview(null);
+    setDrillDownLabel('');
     setMode('teacher');
     setImpersonating(null);
     setTotalMatches(null);
@@ -228,18 +237,28 @@ export default function App() {
   const handleAdminGlobalSearch = (query) => {
     const idToken = getValidCredentialOrExpire();
     if (!idToken) return;
+    setDrillDownLabel('');
     loadPortalData(idToken, { search: query });
   };
 
   const handleAdminImpersonate = (teacherEmail) => {
     const idToken = getValidCredentialOrExpire();
     if (!idToken) return;
+    setDrillDownLabel('');
     loadPortalData(idToken, { impersonate: teacherEmail });
+  };
+
+  const handleDrillDown = (label, ids) => {
+    const idToken = getValidCredentialOrExpire();
+    if (!idToken || !Array.isArray(ids) || ids.length === 0) return;
+    setDrillDownLabel(label);
+    loadPortalData(idToken, { ids });
   };
 
   const handleClearAdminSelection = () => {
     setMode(user?.isAdmin ? 'directory' : 'sped');
     setStudents([]);
+    setDrillDownLabel('');
     setImpersonating(null);
     setTotalMatches(null);
     setCapped(false);
@@ -464,6 +483,28 @@ export default function App() {
           )}
 
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            {drillDownLabel && students.length > 0 && (
+              <div className="mb-4 max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs shadow-xs">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleClearAdminSelection}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Overview</span>
+                  </button>
+                  <span className="text-slate-300">
+                    Viewing: <strong className="text-white">{drillDownLabel}</strong>
+                    {capped && typeof totalMatches === 'number' && (
+                      <span className="ml-2 text-amber-300 font-semibold">
+                        (Showing first 200 of {totalMatches})
+                      </span>
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
             {isHydrating && (
               <div className="mb-4 max-w-5xl mx-auto flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-700 font-semibold">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 shrink-0" />
@@ -494,6 +535,8 @@ export default function App() {
                   {loadingSeconds >= 2 ? ` (${loadingSeconds}s)` : ''}
                 </span>
               </div>
+            ) : user.isDistrictAdmin && mode === 'directory' && students.length === 0 && overview ? (
+              <DistrictOverview overview={overview} onDrillDown={handleDrillDown} />
             ) : (user.isAdmin || user.isSped) && (mode === 'directory' || mode === 'sped') && students.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-lg mx-auto my-10 space-y-3 shadow-xs">
                 <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">

@@ -13,6 +13,7 @@ const CACHE_KEYS = {
   SBAC: 'CACHE_FILE_SBAC',
   GRADES: 'CACHE_FILE_GRADES',
   PLACEMENTS: 'CACHE_FILE_PLACEMENTS',
+  OVERVIEW: 'CACHE_FILE_OVERVIEW',
   UPDATED_AT: 'CACHE_UPDATED_AT'
 };
 
@@ -134,6 +135,8 @@ function rebuildStaticCache() {
   const gradesAll = readGradesMap_(ss, null);
   const placementsAll = readPlacementsMap_(ss, null);
 
+  const overviewAll = buildOverviewSummary_(rosterRows, scheduleRows, sbacAll, gradesAll);
+
   writeCacheFile_(folder, props, CACHE_KEYS.META, 'math_portal_meta.json', {
     rosterHeader: rosterHeader,
     rosterRows: rosterRows,
@@ -142,7 +145,90 @@ function rebuildStaticCache() {
   writeCacheFile_(folder, props, CACHE_KEYS.SBAC, 'math_portal_sbac.json', sbacAll);
   writeCacheFile_(folder, props, CACHE_KEYS.GRADES, 'math_portal_grades.json', gradesAll);
   writeCacheFile_(folder, props, CACHE_KEYS.PLACEMENTS, 'math_portal_placements.json', placementsAll);
+  writeCacheFile_(folder, props, CACHE_KEYS.OVERVIEW, 'math_portal_overview.json', overviewAll);
   props.setProperty(CACHE_KEYS.UPDATED_AT, new Date().toISOString());
+}
+
+function isAgMathCourseName_(courseTitle) {
+  const lower = String(courseTitle || '').toLowerCase();
+  if (!lower) return false;
+  if (lower.includes('concepts') || lower.includes('intro to algebra') || lower.includes('pre-algebra') || lower.includes('cc math')) {
+    return false;
+  }
+  return (
+    lower.includes('algebra') ||
+    lower.includes('geometry') ||
+    lower.includes('analysis') ||
+    lower.includes('calc') ||
+    lower.includes('stat') ||
+    lower.includes('trig') ||
+    lower.includes('integrated math') ||
+    lower.includes('ib math')
+  );
+}
+
+function isDfMark_(mark) {
+  const clean = String(mark || '').trim().toUpperCase();
+  return clean === 'D' || clean === 'D+' || clean === 'D-' || clean === 'F';
+}
+
+function buildOverviewSummary_(rosterRows, scheduleRows, sbacAll, gradesAll) {
+  const primaryCourseByStudent = {};
+  scheduleRows.forEach(r => {
+    const id = String(r[0] || '').trim();
+    const course = String(r[2] || '').trim();
+    if (id && course && !primaryCourseByStudent[id]) {
+      primaryCourseByStudent[id] = course;
+    }
+  });
+
+  const summary = [];
+  rosterRows.forEach(r => {
+    const id = String(r[0] || '').trim();
+    if (!id) return;
+    const gradeStr = String(r[2] || '').trim();
+    const gradeNum = parseInt(gradeStr, 10);
+    if (isNaN(gradeNum) || gradeNum < 6 || gradeNum > 12) return;
+
+    const sbacList = sbacAll[id] || [];
+    let latestSbacLevel = null;
+    if (sbacList.length > 0) {
+      let bestTime = -1;
+      sbacList.forEach(s => {
+        const t = s.dateTaken ? new Date(s.dateTaken).getTime() : 0;
+        if (t >= bestTime) {
+          bestTime = t;
+          const m = String(s.performanceLevel || '').match(/[1-4]/);
+          latestSbacLevel = m ? Number(m[0]) : null;
+        }
+      });
+    }
+
+    const gradeList = gradesAll[id] || [];
+    const hasDf = gradeList.some(g => isAgMathCourseName_(g.courseTitle) && isDfMark_(g.mark));
+
+    summary.push({
+      id: id,
+      g: gradeNum,
+      s: String(r[7] || '').trim(),
+      c: primaryCourseByStudent[id] || 'No Math Scheduled',
+      el: String(r[8] || '').trim(),
+      hf: String(r[9] || '').trim(),
+      p: String(r[10] || '').trim(),
+      sbac: latestSbacLevel,
+      df: hasDf
+    });
+  });
+
+  return summary;
+}
+
+function getOverviewData_(ss, meta) {
+  const cached = readCacheJson_(CACHE_KEYS.OVERVIEW);
+  if (Array.isArray(cached)) return cached;
+  const sbacAll = getSbacData_(ss, null);
+  const gradesAll = getGradesData_(ss, null);
+  return buildOverviewSummary_(meta.rosterRows || [], meta.scheduleRows || [], sbacAll, gradesAll);
 }
 
 function filterMapByIds_(fullMap, allowedStudentIds) {
@@ -353,11 +439,15 @@ function doGet(e) {
     const scheduleRows = meta.scheduleRows || [];
     const rosterOnly = part === 'roster';
 
-    // Check Admin access (ROSTER!L2:L, index 11)
+    // Check Admin access (ROSTER!L2:L, index 11) and District Admin access (ROSTER!R2:R, index 17)
     const adminEmails = new Set(
       rosterRows.map(r => String(r[11] || '').toLowerCase().trim()).filter(Boolean)
     );
-    const isAdmin = adminEmails.has(user.email);
+    const districtAdminEmails = new Set(
+      rosterRows.map(r => String(r[17] || '').toLowerCase().trim()).filter(Boolean)
+    );
+    const isDistrictAdmin = districtAdminEmails.has(user.email);
+    const isAdmin = adminEmails.has(user.email) || isDistrictAdmin;
 
     // Check SPED site access (ROSTER!M1:Q1 headers -> site names, M2:Q emails)
     const spedSites = [];
@@ -370,8 +460,23 @@ function doGet(e) {
       }
     }
 
-    // --- ADMIN FLOW (Hybrid: Directory / Impersonate / Server-Side Search) ---
+    // --- ADMIN FLOW (Hybrid: Directory / Impersonate / Server-Side Search / District Overview Drill-Down) ---
     if (isAdmin) {
+      // 0. Drill-down by explicit Student IDs (?ids=id1,id2,...)
+      if (idsParam) {
+        const idList = idsParam.split(',').map(s => s.trim()).filter(Boolean);
+        const matchedIds = new Set(idList.slice(0, 200));
+        const students = buildStudentPayload_(ss, rosterRows, scheduleRows, matchedIds, null, rosterOnly);
+        return jsonResponse_({
+          status: 'ok',
+          mode: 'search',
+          user: { email: user.email, name: user.name, isAdmin: true, isDistrictAdmin: isDistrictAdmin, isSped: false, canComment: true },
+          totalMatches: idList.length,
+          capped: idList.length > 200,
+          students: students
+        });
+      }
+
       // 1. Admin Search Mode (?search=...)
       if (searchQuery) {
         if (searchQuery.length < 2) {
@@ -394,7 +499,7 @@ function doGet(e) {
         return jsonResponse_({
           status: 'ok',
           mode: 'search',
-          user: { email: user.email, name: user.name, isAdmin: true, isSped: false, canComment: true },
+          user: { email: user.email, name: user.name, isAdmin: true, isDistrictAdmin: isDistrictAdmin, isSped: false, canComment: true },
           query: searchQuery,
           totalMatches: totalMatches,
           capped: totalMatches > MAX_SEARCH_RESULTS,
@@ -415,13 +520,13 @@ function doGet(e) {
         return jsonResponse_({
           status: 'ok',
           mode: 'impersonate',
-          user: { email: user.email, name: user.name, isAdmin: true, isSped: false, canComment: true },
+          user: { email: user.email, name: user.name, isAdmin: true, isDistrictAdmin: isDistrictAdmin, isSped: false, canComment: true },
           impersonating: impersonateEmail,
           students: students
         });
       }
 
-      // 3. Default Admin Load: Lightweight School & Teacher Directory (Fast!)
+      // 3. Default Admin Load: Lightweight School & Teacher Directory (+ District A-G Overview if District Admin)
       const schoolMap = {};
       const teacherMap = {};
 
@@ -441,12 +546,14 @@ function doGet(e) {
 
       const schools = Object.keys(schoolMap).sort();
       const teachers = Object.values(teacherMap).sort((a, b) => a.teacherName.localeCompare(b.teacherName));
+      const overview = isDistrictAdmin ? getOverviewData_(ss, meta) : null;
 
       return jsonResponse_({
         status: 'ok',
         mode: 'directory',
-        user: { email: user.email, name: user.name, isAdmin: true, isSped: false, canComment: true },
+        user: { email: user.email, name: user.name, isAdmin: true, isDistrictAdmin: isDistrictAdmin, isSped: false, canComment: true },
         directory: { schools: schools, teachers: teachers },
+        overview: overview,
         students: []
       });
     }
@@ -557,7 +664,10 @@ function doPost(e) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const meta = getMetaData_(ss);
     const rosterRows = meta.rosterRows || [];
-    const isAdmin = rosterRows.some(r => String(r[11] || '').toLowerCase().trim() === user.email);
+    const isAdmin = rosterRows.some(r =>
+      String(r[11] || '').toLowerCase().trim() === user.email ||
+      String(r[17] || '').toLowerCase().trim() === user.email
+    );
 
     let isAssignedTeacher = false;
     if (!isAdmin) {
