@@ -161,6 +161,8 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
     const agShort1Ids = [];
     const agShort2Ids = [];
     const agShort3Ids = [];
+    let hsTotal = 0;
+    let agCacheMissing = true;
 
     const courseMap = new Map();
 
@@ -175,11 +177,19 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
         flaggedIds.push(s.id);
       }
 
-      const met = typeof s.agMet === 'number' ? s.agMet : 0;
-      if (met >= 3) agMet3Ids.push(s.id);
-      else if (met === 2) agShort1Ids.push(s.id);
-      else if (met === 1) agShort2Ids.push(s.id);
-      else agShort3Ids.push(s.id);
+      // Only track UC/CSU A-G Area C Progress for Grades 9-12
+      if (s.g >= 9) {
+        hsTotal++;
+        if (typeof s.agMet === 'number') {
+          agCacheMissing = false;
+          if (s.agMet >= 3) agMet3Ids.push(s.id);
+          else if (s.agMet === 2) agShort1Ids.push(s.id);
+          else if (s.agMet === 1) agShort2Ids.push(s.id);
+          else agShort3Ids.push(s.id);
+        } else {
+          agShort3Ids.push(s.id);
+        }
+      }
 
       const courseName = s.c || 'No Math Scheduled';
       if (!courseMap.has(courseName)) {
@@ -223,6 +233,8 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
       belowPct: total > 0 ? ((belowCount / total) * 100).toFixed(1) : '0.0',
       ontrackOnlyPct: total > 0 ? ((ontrackCount / total) * 100).toFixed(1) : '0.0',
       flaggedIds,
+      hsTotal,
+      agCacheMissing: hsTotal > 0 && agCacheMissing,
       agMet3Ids,
       agShort1Ids,
       agShort2Ids,
@@ -450,17 +462,23 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
         </div>
       </div>
 
-      {/* 3B. California A-G (Area C) Readiness: How Close / How Short */}
+      {/* 3B. California A-G (Area C) Readiness: How Close / How Short (Grades 9-12 Only) */}
+      {analytics.hsTotal > 0 && (
       <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900">
-              UC/CSU A-G Area C Progress (Algebra 1 + Geometry + Algebra 2 with C- or Better)
+              UC/CSU A-G Area C Progress — Grades 9–12 ({analytics.hsTotal.toLocaleString()} students)
             </h3>
             <p className="text-xs text-slate-500">
-              Shows how close or short students are based on passed Area C courses in GRADES. Click any bucket to view students.
+              Tracks passed Area C courses (Algebra 1 + Geometry + Algebra 2 with C- or better). Click any bucket to view students.
             </p>
           </div>
+          {analytics.agCacheMissing && (
+            <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+              Run rebuildStaticCache() in Apps Script to populate A-G history
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -494,7 +512,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
               pctCls: 'text-rose-700'
             }
           ].map(bucket => {
-            const pct = analytics.total > 0 ? ((bucket.ids.length / analytics.total) * 100).toFixed(1) : '0.0';
+            const pct = analytics.hsTotal > 0 ? ((bucket.ids.length / analytics.hsTotal) * 100).toFixed(1) : '0.0';
             return (
               <button
                 key={bucket.label}
@@ -514,6 +532,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
           })}
         </div>
       </div>
+      )}
 
       {/* 4. Stacked Pathway Bar + Horizontal Course Placement & A-G Table */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
