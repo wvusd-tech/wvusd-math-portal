@@ -172,6 +172,40 @@ function isDfMark_(mark) {
   return clean === 'D' || clean === 'D+' || clean === 'D-' || clean === 'F';
 }
 
+function isPassingAgMark_(mark) {
+  const clean = String(mark || '').trim().toUpperCase();
+  return /^(A|B|C)[+-]?$/.test(clean) || clean === 'P' || clean === 'CR';
+}
+
+function getAgPillarsForCourse_(courseTitle) {
+  const lower = String(courseTitle || '').toLowerCase();
+  const pillars = { alg1: false, geom: false, alg2: false };
+  if (!lower || lower.includes('concepts') || lower.includes('intro to algebra') || lower.includes('pre-algebra') || lower.includes('cc math')) {
+    return pillars;
+  }
+  if (lower.includes('algebra 1') || lower.includes('alg 1') || lower.includes('integrated math 1') || /\bim\s*1\b/.test(lower)) {
+    pillars.alg1 = true;
+  }
+  if (lower.includes('geometry') || lower.includes('geom') || lower.includes('integrated math 2') || /\bim\s*2\b/.test(lower)) {
+    pillars.geom = true;
+  }
+  if (
+    lower.includes('algebra 2') ||
+    lower.includes('alg 2') ||
+    lower.includes('integrated math 3') ||
+    /\bim\s*3\b/.test(lower) ||
+    lower.includes('analysis') ||
+    lower.includes('calc') ||
+    lower.includes('stat') ||
+    lower.includes('trig')
+  ) {
+    // Passing Algebra 2+ satisfies Adv Algebra and validates Algebra 1 under UC Area C
+    pillars.alg2 = true;
+    pillars.alg1 = true;
+  }
+  return pillars;
+}
+
 function buildOverviewSummary_(rosterRows, scheduleRows, sbacAll, gradesAll) {
   const primaryCourseByStudent = {};
   scheduleRows.forEach(r => {
@@ -207,16 +241,37 @@ function buildOverviewSummary_(rosterRows, scheduleRows, sbacAll, gradesAll) {
     const gradeList = gradesAll[id] || [];
     const hasDf = gradeList.some(g => isAgMathCourseName_(g.courseTitle) && isDfMark_(g.mark));
 
+    // Compute A-G Area C (Alg 1, Geom, Alg 2) passed pillars & current in-progress
+    const passed = { alg1: false, geom: false, alg2: false };
+    gradeList.forEach(g => {
+      if (!isPassingAgMark_(g.mark)) return;
+      const p = getAgPillarsForCourse_(g.courseTitle);
+      if (p.alg1) passed.alg1 = true;
+      if (p.geom) passed.geom = true;
+      if (p.alg2) passed.alg2 = true;
+    });
+
+    const currentCourse = primaryCourseByStudent[id] || 'No Math Scheduled';
+    const curP = getAgPillarsForCourse_(currentCourse);
+    const missing = [];
+    if (!passed.alg1) missing.push(curP.alg1 ? 'Alg 1 (In Prog)' : 'Alg 1');
+    if (!passed.geom) missing.push(curP.geom ? 'Geom (In Prog)' : 'Geom');
+    if (!passed.alg2) missing.push(curP.alg2 ? 'Alg 2 (In Prog)' : 'Alg 2');
+
+    const agMet = (passed.alg1 ? 1 : 0) + (passed.geom ? 1 : 0) + (passed.alg2 ? 1 : 0);
+
     summary.push({
       id: id,
       g: gradeNum,
       s: String(r[7] || '').trim(),
-      c: primaryCourseByStudent[id] || 'No Math Scheduled',
+      c: currentCourse,
       el: String(r[8] || '').trim(),
       hf: String(r[9] || '').trim(),
       p: String(r[10] || '').trim(),
       sbac: latestSbacLevel,
-      df: hasDf
+      df: hasDf,
+      agMet: agMet,
+      agMiss: missing
     });
   });
 

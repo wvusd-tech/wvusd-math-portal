@@ -371,6 +371,16 @@ export default function App() {
     chipFilters
   ]);
 
+  const overviewById = useMemo(() => {
+    const map = {};
+    if (Array.isArray(overview)) {
+      for (const item of overview) {
+        if (item?.id) map[item.id] = item;
+      }
+    }
+    return map;
+  }, [overview]);
+
   const alphabeticalStudents = useMemo(() => {
     return [...filteredStudents].sort((a, b) =>
       String(a.studentName || '').localeCompare(String(b.studentName || ''))
@@ -644,6 +654,7 @@ export default function App() {
                     key={student.studentId}
                     student={student}
                     showSchoolLogo={true}
+                    agInfo={overviewById[student.studentId] || null}
                     onClick={() => setActiveStudentId(student.studentId)}
                   />
                 ))}

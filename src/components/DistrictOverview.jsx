@@ -156,6 +156,10 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
     let ontrackCount = 0;
     let accelCount = 0;
     const flaggedIds = [];
+    const agMet3Ids = [];
+    const agShort1Ids = [];
+    const agShort2Ids = [];
+    const agShort3Ids = [];
 
     const courseMap = new Map();
 
@@ -170,6 +174,12 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
         flaggedIds.push(s.id);
       }
 
+      const met = typeof s.agMet === 'number' ? s.agMet : 0;
+      if (met >= 3) agMet3Ids.push(s.id);
+      else if (met === 2) agShort1Ids.push(s.id);
+      else if (met === 1) agShort2Ids.push(s.id);
+      else agShort3Ids.push(s.id);
+
       const courseName = s.c || 'No Math Scheduled';
       if (!courseMap.has(courseName)) {
         courseMap.set(courseName, {
@@ -180,7 +190,8 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
           plan504Ids: [],
           elIds: [],
           sbacLowIds: [],
-          dfIds: []
+          dfIds: [],
+          agShortIds: []
         });
       }
       const row = courseMap.get(courseName);
@@ -190,6 +201,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
       if (hasElStatus(s.el)) row.elIds.push(s.id);
       if (s.sbac === 1 || s.sbac === 2) row.sbacLowIds.push(s.id);
       if (s.df) row.dfIds.push(s.id);
+      if (met < 3) row.agShortIds.push(s.id);
     }
 
     const courses = [...courseMap.values()].sort((a, b) => {
@@ -210,6 +222,10 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
       belowPct: total > 0 ? ((belowCount / total) * 100).toFixed(1) : '0.0',
       ontrackOnlyPct: total > 0 ? ((ontrackCount / total) * 100).toFixed(1) : '0.0',
       flaggedIds,
+      agMet3Ids,
+      agShort1Ids,
+      agShort2Ids,
+      agShort3Ids,
       courses
     };
   }, [filteredCohort]);
@@ -424,6 +440,71 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
               <span>Clear</span>
             </button>
           )}
+        </div>
+      </div>
+
+      {/* 3B. California A-G (Area C) Readiness: How Close / How Short */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900">
+              UC/CSU A-G Area C Progress (Algebra 1 + Geometry + Algebra 2 with C- or Better)
+            </h3>
+            <p className="text-xs text-slate-500">
+              Shows how close or short students are based on passed Area C courses in GRADES. Click any bucket to view students.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            {
+              label: 'A-G Met (3/3 Passed)',
+              sub: '0 courses short',
+              ids: analytics.agMet3Ids,
+              cls: 'bg-blue-50/70 border-blue-200 hover:border-blue-400 text-blue-900',
+              pctCls: 'text-blue-700'
+            },
+            {
+              label: '1 Course Short (2/3)',
+              sub: 'Needs 1 Area C course',
+              ids: analytics.agShort1Ids,
+              cls: 'bg-emerald-50/70 border-emerald-200 hover:border-emerald-400 text-emerald-900',
+              pctCls: 'text-emerald-700'
+            },
+            {
+              label: '2 Courses Short (1/3)',
+              sub: 'Needs 2 Area C courses',
+              ids: analytics.agShort2Ids,
+              cls: 'bg-amber-50/70 border-amber-200 hover:border-amber-400 text-amber-900',
+              pctCls: 'text-amber-700'
+            },
+            {
+              label: '3 Courses Short (0/3)',
+              sub: 'No Area C passed yet',
+              ids: analytics.agShort3Ids,
+              cls: 'bg-rose-50/70 border-rose-200 hover:border-rose-400 text-rose-900',
+              pctCls: 'text-rose-700'
+            }
+          ].map(bucket => {
+            const pct = analytics.total > 0 ? ((bucket.ids.length / analytics.total) * 100).toFixed(1) : '0.0';
+            return (
+              <button
+                key={bucket.label}
+                type="button"
+                disabled={bucket.ids.length === 0}
+                onClick={() => onDrillDown(`${bucket.label} (${scopeLabel})`, bucket.ids)}
+                className={`text-left p-3.5 rounded-xl border transition-all disabled:opacity-50 disabled:cursor-default ${bucket.cls}`}
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-extrabold">{bucket.label}</span>
+                  <span className={`text-xs font-mono font-bold ${bucket.pctCls}`}>{pct}%</span>
+                </div>
+                <div className="text-2xl font-black font-mono mt-1">{bucket.ids.length.toLocaleString()}</div>
+                <div className="text-[11px] opacity-80 mt-0.5">{bucket.sub}</div>
+              </button>
+            );
+          })}
         </div>
       </div>
 

@@ -18,7 +18,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-export default function StudentCard({ student, onClick, showSchoolLogo = false }) {
+export default function StudentCard({ student, onClick, showSchoolLogo = false, agInfo = null }) {
   if (!student) return null;
 
   const {
@@ -120,8 +120,26 @@ export default function StudentCard({ student, onClick, showSchoolLogo = false }
         )}
       </div>
 
-      {/* Right: Latest SBAC, Latest Grade, Notes Count, Chevron */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      {/* Right: A-G Status (District Drill-Down), Latest SBAC, Latest Grade, Notes Count, Chevron */}
+      <div className="flex items-center gap-2 shrink-0">
+        {agInfo && typeof agInfo.agMet === 'number' && (
+          <span
+            className={`px-2 py-0.5 text-[11px] font-bold rounded border whitespace-nowrap ${
+              agInfo.agMet >= 3
+                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                : agInfo.agMet === 2
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : agInfo.agMet === 1
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+            }`}
+            title={agInfo.agMiss?.length ? `Short: ${agInfo.agMiss.join(', ')}` : 'A-G Area C Met (3/3)'}
+          >
+            {agInfo.agMet >= 3
+              ? 'A-G Met (3/3)'
+              : `${3 - agInfo.agMet} Short: ${(agInfo.agMiss || []).join(', ')}`}
+          </span>
+        )}
         <div className="flex items-center gap-1.5" title={latestSbac?.scaledScore ? `SBAC Scale Score: ${latestSbac.scaledScore}` : 'No SBAC on file'}>
           {getLevelBadge(latestLevel)}
         </div>
