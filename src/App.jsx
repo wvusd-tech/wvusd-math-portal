@@ -42,6 +42,7 @@ export default function App() {
   const [directory, setDirectory] = useState(null);
   const [overview, setOverview] = useState(null);
   const [drillDownLabel, setDrillDownLabel] = useState('');
+  const [drillDownSort, setDrillDownSort] = useState('name'); // 'name' | 'subject'
   const [impersonating, setImpersonating] = useState(null);
   const [totalMatches, setTotalMatches] = useState(null);
   const [capped, setCapped] = useState(false);
@@ -248,10 +249,11 @@ export default function App() {
     loadPortalData(idToken, { impersonate: teacherEmail });
   };
 
-  const handleDrillDown = (label, ids) => {
+  const handleDrillDown = (label, ids, sortBy = 'name') => {
     const idToken = getValidCredentialOrExpire();
     if (!idToken || !Array.isArray(ids) || ids.length === 0) return;
     setDrillDownLabel(label);
+    setDrillDownSort(sortBy);
     loadPortalData(idToken, { ids });
   };
 
@@ -418,6 +420,18 @@ export default function App() {
     };
   }, [drillDownLabel, filteredStudents]);
 
+  const groupedByCourse = useMemo(() => {
+    const groups = new Map();
+    for (const s of alphabeticalStudents) {
+      const courseKey = s.schedules?.[0]?.courseTitle || overviewById[s.studentId]?.c || 'No Math Scheduled';
+      if (!groups.has(courseKey)) {
+        groups.set(courseKey, { courseTitle: courseKey, students: [] });
+      }
+      groups.get(courseKey).students.push(s);
+    }
+    return [...groups.values()].sort((a, b) => a.courseTitle.localeCompare(b.courseTitle));
+  }, [alphabeticalStudents, overviewById]);
+
   const groupedByPeriod = useMemo(() => {
     const groups = new Map();
     for (const s of filteredStudents) {
@@ -537,7 +551,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleClearAdminSelection}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm ring-1 ring-blue-400/50 transition-colors"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                       <span>Back to Overview</span>
@@ -548,7 +562,7 @@ export default function App() {
                       </div>
                       {drillDownSummary && (
                         <div className="text-xs text-slate-300 mt-0.5">
-                          {drillDownSummary.total} {drillDownSummary.total === 1 ? 'student' : 'students'} (Alphabetical A–Z)
+                          {drillDownSummary.total} {drillDownSummary.total === 1 ? 'student' : 'students'} ({drillDownSort === 'subject' ? 'Grouped by Subject' : 'Alphabetical A–Z'})
                           {drillDownSummary.schoolText ? ` • ${drillDownSummary.schoolText}` : ''}
                         </div>
                       )}
@@ -646,6 +660,33 @@ export default function App() {
                     Clear All Filters
                   </button>
                 )}
+              </div>
+            ) : drillDownLabel && drillDownSort === 'subject' ? (
+              <div className="space-y-6 max-w-5xl mx-auto">
+                {groupedByCourse.map(group => (
+                  <section key={group.courseTitle} className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-700 text-white text-xs font-bold shadow-xs shrink-0">
+                        <span>{group.courseTitle}</span>
+                      </div>
+                      <div className="h-px flex-1 bg-slate-200" />
+                      <span className="text-xs font-semibold text-slate-500 shrink-0">
+                        {group.students.length} {group.students.length === 1 ? 'student' : 'students'}
+                      </span>
+                    </div>
+                    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs divide-y divide-slate-100 overflow-hidden">
+                      {group.students.map(student => (
+                        <StudentCard
+                          key={student.studentId}
+                          student={student}
+                          showSchoolLogo={true}
+                          agInfo={overviewById[student.studentId] || null}
+                          onClick={() => setActiveStudentId(student.studentId)}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))}
               </div>
             ) : drillDownLabel ? (
               <div className="max-w-5xl mx-auto bg-white rounded-2xl border border-slate-200/90 shadow-xs divide-y divide-slate-100 overflow-hidden">

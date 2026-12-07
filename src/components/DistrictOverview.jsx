@@ -89,6 +89,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
   const [selectedSchool, setSelectedSchool] = useState('ALL');
   const [selectedGrade, setSelectedGrade] = useState('ALL'); // Default to All (6-12)
   const [activeSubgroup, setActiveSubgroup] = useState(null); // 'SPED' | '504' | 'EL' | 'HF' | 'DF' | null
+  const [activePathway, setActivePathway] = useState(null); // 'below' | 'ontrack' | 'accel' | null
 
   const schoolsList = useMemo(() => {
     const set = new Set();
@@ -136,18 +137,18 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
     };
   }, [schoolGradeCohort]);
 
-  // Apply active subgroup filter
+  // Apply active subgroup + pathway filter
   const filteredCohort = useMemo(() => {
-    if (!activeSubgroup) return schoolGradeCohort;
     return schoolGradeCohort.filter(s => {
-      if (activeSubgroup === 'SPED') return isSpedFlag(s.p);
-      if (activeSubgroup === '504') return is504Flag(s.p);
-      if (activeSubgroup === 'EL') return hasElStatus(s.el);
-      if (activeSubgroup === 'HF') return hasHomelessFoster(s.hf);
-      if (activeSubgroup === 'DF') return Boolean(s.df);
+      if (activeSubgroup === 'SPED' && !isSpedFlag(s.p)) return false;
+      if (activeSubgroup === '504' && !is504Flag(s.p)) return false;
+      if (activeSubgroup === 'EL' && !hasElStatus(s.el)) return false;
+      if (activeSubgroup === 'HF' && !hasHomelessFoster(s.hf)) return false;
+      if (activeSubgroup === 'DF' && !s.df) return false;
+      if (activePathway && classifyPathway(s.c, s.g) !== activePathway) return false;
       return true;
     });
-  }, [schoolGradeCohort, activeSubgroup]);
+  }, [schoolGradeCohort, activeSubgroup, activePathway]);
 
   // KPI metrics + Pathway distribution + Horizontal Course Table
   const analytics = useMemo(() => {
@@ -234,9 +235,15 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
     setActiveSubgroup(prev => (prev === key ? null : key));
   };
 
+  const togglePathway = (key) => {
+    setActivePathway(prev => (prev === key ? null : key));
+  };
+
   const scopeLabel = `${selectedSchool === 'ALL' ? 'All Schools' : selectedSchool} • ${
     selectedGrade === 'ALL' ? 'Grades 6–12' : `Grade ${selectedGrade}`
-  }${activeSubgroup ? ` • ${activeSubgroup}` : ''}`;
+  }${activeSubgroup ? ` • ${activeSubgroup}` : ''}${
+    activePathway ? ` • ${activePathway === 'below' ? 'Below A-G' : activePathway === 'ontrack' ? 'On-Track' : 'Accelerated'}` : ''
+  }`;
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
@@ -337,7 +344,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
 
         <button
           type="button"
-          onClick={() => analytics.flaggedIds.length > 0 && onDrillDown(`Flagged for Review (${scopeLabel})`, analytics.flaggedIds)}
+          onClick={() => analytics.flaggedIds.length > 0 && onDrillDown(`Flagged for Review (${scopeLabel})`, analytics.flaggedIds, 'subject')}
           disabled={analytics.flaggedIds.length === 0}
           className="text-left bg-white hover:bg-amber-50/40 rounded-2xl border border-slate-200/90 hover:border-amber-300 p-5 shadow-xs flex items-start justify-between transition-all disabled:opacity-60 disabled:cursor-default"
         >
@@ -493,7 +500,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                 key={bucket.label}
                 type="button"
                 disabled={bucket.ids.length === 0}
-                onClick={() => onDrillDown(`${bucket.label} (${scopeLabel})`, bucket.ids)}
+                onClick={() => onDrillDown(`${bucket.label} (${scopeLabel})`, bucket.ids, 'subject')}
                 className={`text-left p-3.5 rounded-xl border transition-all disabled:opacity-50 disabled:cursor-default ${bucket.cls}`}
               >
                 <div className="flex items-baseline justify-between gap-2">
@@ -520,43 +527,98 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                 Click any course row or flagged count below to inspect those students.
               </p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-semibold">
-              <span className="flex items-center gap-1.5 text-rose-700">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                Below A-G ({analytics.belowPct}%)
-              </span>
-              <span className="flex items-center gap-1.5 text-emerald-700">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                On-Track ({analytics.ontrackOnlyPct}%)
-              </span>
-              <span className="flex items-center gap-1.5 text-blue-700">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-                Accelerated ({analytics.accelPct}%)
-              </span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => togglePathway('below')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-all ${
+                  activePathway === 'below'
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                    : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${activePathway === 'below' ? 'bg-white' : 'bg-rose-500'}`} />
+                <span>Below A-G ({analytics.belowPct}%)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => togglePathway('ontrack')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-all ${
+                  activePathway === 'ontrack'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${activePathway === 'ontrack' ? 'bg-white' : 'bg-emerald-500'}`} />
+                <span>On-Track ({analytics.ontrackOnlyPct}%)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => togglePathway('accel')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-all ${
+                  activePathway === 'accel'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${activePathway === 'accel' ? 'bg-white' : 'bg-blue-600'}`} />
+                <span>Accelerated ({analytics.accelPct}%)</span>
+              </button>
+              {activePathway && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDrillDown(
+                        `${activePathway === 'below' ? 'Below A-G' : activePathway === 'ontrack' ? 'On-Track' : 'Accelerated'} (${scopeLabel})`,
+                        filteredCohort.map(s => s.id),
+                        'subject'
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900 hover:bg-slate-800 text-white font-bold transition-colors"
+                  >
+                    <span>View {filteredCohort.length} Students →</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivePathway(null)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Clear</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
-          {/* Stacked Bar */}
+          {/* Stacked Bar (Clickable Segments) */}
           <div className="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden flex">
             {analytics.belowCount > 0 && (
-              <div
+              <button
+                type="button"
+                onClick={() => togglePathway('below')}
                 style={{ width: `${analytics.belowPct}%` }}
-                className="bg-rose-500 transition-all"
-                title={`Below A-G: ${analytics.belowCount} (${analytics.belowPct}%)`}
+                className="bg-rose-500 hover:bg-rose-600 transition-all cursor-pointer h-full"
+                title={`Filter Below A-G: ${analytics.belowCount} (${analytics.belowPct}%)`}
               />
             )}
             {analytics.ontrackCount > 0 && (
-              <div
+              <button
+                type="button"
+                onClick={() => togglePathway('ontrack')}
                 style={{ width: `${analytics.ontrackOnlyPct}%` }}
-                className="bg-emerald-500 transition-all"
-                title={`On-Track: ${analytics.ontrackCount} (${analytics.ontrackOnlyPct}%)`}
+                className="bg-emerald-500 hover:bg-emerald-600 transition-all cursor-pointer h-full"
+                title={`Filter On-Track: ${analytics.ontrackCount} (${analytics.ontrackOnlyPct}%)`}
               />
             )}
             {analytics.accelCount > 0 && (
-              <div
+              <button
+                type="button"
+                onClick={() => togglePathway('accel')}
                 style={{ width: `${analytics.accelPct}%` }}
-                className="bg-blue-600 transition-all"
-                title={`Accelerated: ${analytics.accelCount} (${analytics.accelPct}%)`}
+                className="bg-blue-600 hover:bg-blue-700 transition-all cursor-pointer h-full"
+                title={`Filter Accelerated: ${analytics.accelCount} (${analytics.accelPct}%)`}
               />
             )}
           </div>
@@ -598,7 +660,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                   return (
                     <tr
                       key={row.courseTitle}
-                      onClick={() => onDrillDown(`${row.courseTitle} (${scopeLabel})`, row.ids)}
+                      onClick={() => onDrillDown(`${row.courseTitle} (${scopeLabel})`, row.ids, 'name')}
                       className={`cursor-pointer transition-colors ${rowBg}`}
                     >
                       <td className="px-4 py-2.5 font-bold text-slate-900 flex items-center gap-2">
@@ -624,7 +686,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                         onClick={(e) => {
                           if (row.spedIds.length === 0) return;
                           e.stopPropagation();
-                          onDrillDown(`${row.courseTitle} • SPED (${scopeLabel})`, row.spedIds);
+                          onDrillDown(`${row.courseTitle} • SPED (${scopeLabel})`, row.spedIds, 'name');
                         }}
                       >
                         {row.spedIds.length > 0 ? (
@@ -640,7 +702,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                         onClick={(e) => {
                           if (row.plan504Ids.length === 0) return;
                           e.stopPropagation();
-                          onDrillDown(`${row.courseTitle} • 504 (${scopeLabel})`, row.plan504Ids);
+                          onDrillDown(`${row.courseTitle} • 504 (${scopeLabel})`, row.plan504Ids, 'name');
                         }}
                       >
                         {row.plan504Ids.length > 0 ? (
@@ -656,7 +718,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                         onClick={(e) => {
                           if (row.elIds.length === 0) return;
                           e.stopPropagation();
-                          onDrillDown(`${row.courseTitle} • EL (${scopeLabel})`, row.elIds);
+                          onDrillDown(`${row.courseTitle} • EL (${scopeLabel})`, row.elIds, 'name');
                         }}
                       >
                         {row.elIds.length > 0 ? (
@@ -672,7 +734,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                         onClick={(e) => {
                           if (row.sbacLowIds.length === 0) return;
                           e.stopPropagation();
-                          onDrillDown(`${row.courseTitle} • SBAC L1–L2 (${scopeLabel})`, row.sbacLowIds);
+                          onDrillDown(`${row.courseTitle} • SBAC L1–L2 (${scopeLabel})`, row.sbacLowIds, 'name');
                         }}
                       >
                         {row.sbacLowIds.length > 0 ? (
@@ -688,7 +750,7 @@ export default function DistrictOverview({ overview = [], onDrillDown }) {
                         onClick={(e) => {
                           if (row.dfIds.length === 0) return;
                           e.stopPropagation();
-                          onDrillDown(`${row.courseTitle} • D/F History (${scopeLabel})`, row.dfIds);
+                          onDrillDown(`${row.courseTitle} • D/F History (${scopeLabel})`, row.dfIds, 'name');
                         }}
                       >
                         {row.dfIds.length > 0 ? (
