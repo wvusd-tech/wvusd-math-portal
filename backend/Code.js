@@ -150,21 +150,8 @@ function rebuildStaticCache() {
 }
 
 function isAgMathCourseName_(courseTitle) {
-  const lower = String(courseTitle || '').toLowerCase();
-  if (!lower) return false;
-  if (lower.includes('concepts') || lower.includes('intro to algebra') || lower.includes('pre-algebra') || lower.includes('cc math')) {
-    return false;
-  }
-  return (
-    lower.includes('algebra') ||
-    lower.includes('geometry') ||
-    lower.includes('analysis') ||
-    lower.includes('calc') ||
-    lower.includes('stat') ||
-    lower.includes('trig') ||
-    lower.includes('integrated math') ||
-    lower.includes('ib math')
-  );
+  const p = getAgPillarsForCourse_(courseTitle);
+  return p.alg1 || p.geom || p.alg2;
 }
 
 function isDfMark_(mark) {
@@ -178,31 +165,72 @@ function isPassingAgMark_(mark) {
 }
 
 function getAgPillarsForCourse_(courseTitle) {
-  const lower = String(courseTitle || '').toLowerCase();
+  const lower = String(courseTitle || '').toLowerCase().trim();
   const pillars = { alg1: false, geom: false, alg2: false };
-  if (!lower || lower.includes('concepts') || lower.includes('intro to algebra') || lower.includes('pre-algebra') || lower.includes('cc math')) {
+  if (!lower) return pillars;
+
+  // Explicit Non-A-G / Middle School / Support / Alt-Pathway exclusions
+  if (
+    lower.includes('cc algebra 7') ||
+    lower.includes('cc algebra 8') ||
+    lower.includes('cc math') ||
+    lower.includes('cc adv math') ||
+    lower.includes('math 6') ||
+    lower.includes('math 7') ||
+    lower.includes('math 8') ||
+    lower.includes('pre algebra') ||
+    lower.includes('pre-algebra') ||
+    lower.includes('intro algebra') ||
+    lower.includes('intro to algebra') ||
+    lower.includes('finance algebra') ||
+    lower.includes('fund bus math') ||
+    lower.includes('study skill') ||
+    lower.includes('altpwy') ||
+    lower.includes('concepts')
+  ) {
     return pillars;
   }
-  if (lower.includes('algebra 1') || lower.includes('alg 1') || lower.includes('integrated math 1') || /\bim\s*1\b/.test(lower)) {
+
+  // Algebra 1 (Arabic & Roman numerals)
+  if (
+    /\balgebra\s*(1|i)\b/.test(lower) ||
+    /\balg\s*(1|i)\b/.test(lower) ||
+    lower.includes('integrated math 1') ||
+    /\bim\s*1\b/.test(lower)
+  ) {
     pillars.alg1 = true;
   }
-  if (lower.includes('geometry') || lower.includes('geom') || lower.includes('integrated math 2') || /\bim\s*2\b/.test(lower)) {
+
+  // Geometry
+  if (
+    lower.includes('geometry') ||
+    lower.includes('geom') ||
+    lower.includes('integrated math 2') ||
+    /\bim\s*2\b/.test(lower)
+  ) {
     pillars.geom = true;
   }
+
+  // Algebra 2 & Higher UC/CSU Area C Courses (validates Algebra 1 under UC rules)
   if (
-    lower.includes('algebra 2') ||
-    lower.includes('alg 2') ||
+    /\balgebra\s*(2|ii)\b/.test(lower) ||
+    /\balg\s*(2|ii)\b/.test(lower) ||
     lower.includes('integrated math 3') ||
     /\bim\s*3\b/.test(lower) ||
     lower.includes('analysis') ||
+    lower.includes('mthanl') ||
+    lower.includes('mthapp') ||
     lower.includes('calc') ||
     lower.includes('stat') ||
-    lower.includes('trig')
+    lower.includes('prob/') ||
+    lower.includes('trig') ||
+    lower.includes('math ib') ||
+    lower.includes('adv survey/math')
   ) {
-    // Passing Algebra 2+ satisfies Adv Algebra and validates Algebra 1 under UC Area C
     pillars.alg2 = true;
     pillars.alg1 = true;
   }
+
   return pillars;
 }
 

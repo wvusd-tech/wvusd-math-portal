@@ -46,31 +46,59 @@ function getCourseSortRank(courseTitle) {
 }
 
 function classifyPathway(courseTitle, grade) {
-  const lower = String(courseTitle || '').toLowerCase();
+  const lower = String(courseTitle || '').toLowerCase().trim();
   if (!lower || lower === 'no math scheduled') return 'below';
-  if (lower.includes('concepts') || lower.includes('intro to algebra') || lower.includes('pre-algebra')) {
+  if (
+    lower.includes('concepts') ||
+    lower.includes('intro algebra') ||
+    lower.includes('intro to algebra') ||
+    lower.includes('pre algebra') ||
+    lower.includes('pre-algebra') ||
+    lower.includes('finance algebra') ||
+    lower.includes('fund bus math') ||
+    lower.includes('study skill') ||
+    lower.includes('altpwy')
+  ) {
     return 'below';
   }
   if (grade >= 9) {
     if (
       lower.includes('geometry') ||
-      lower.includes('algebra 2') ||
+      lower.includes('geom') ||
+      /\balgebra\s*(2|ii)\b/.test(lower) ||
+      /\balg\s*(2|ii)\b/.test(lower) ||
       lower.includes('analysis') ||
+      lower.includes('mthanl') ||
+      lower.includes('mthapp') ||
       lower.includes('calc') ||
       lower.includes('stat') ||
+      lower.includes('prob/') ||
       lower.includes('trig') ||
+      lower.includes('math ib') ||
+      lower.includes('adv survey/math') ||
       lower.includes('im2') ||
       lower.includes('im3')
     ) {
       return 'accel';
     }
-    if (lower.includes('algebra 1') || lower.includes('im1')) {
+    if (
+      /\balgebra\s*(1|i)\b/.test(lower) ||
+      /\balg\s*(1|i)\b/.test(lower) ||
+      lower.includes('im1')
+    ) {
       return grade >= 10 ? 'below' : 'ontrack';
     }
     return 'ontrack';
   }
   // Grades 6-8
-  if (lower.includes('accel') || lower.includes('algebra') || lower.includes('geometry') || lower.includes('honor')) {
+  if (
+    lower.includes('adv') ||
+    lower.includes('accel') ||
+    lower.includes('cc algebra') ||
+    lower.includes('algebra') ||
+    lower.includes('geometry') ||
+    lower.includes('honor')
+  ) {
     return 'accel';
   }
   return 'ontrack';
