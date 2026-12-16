@@ -2,7 +2,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { GOOGLE_CLIENT_ID, DISTRICT_LOGO } from './config.js';
-import { fetchMathPortalData, fetchHistoryPart, postTeacherComment } from './services/api.js';
+import { fetchMathPortalData, fetchHistoryPart, postTeacherComment, updateTeacherComment, deleteTeacherComment } from './services/api.js';
 import {
   saveUserSession,
   clearUserSession,
@@ -316,6 +316,36 @@ export default function App() {
         return {
           ...s,
           comments: [newComment, ...(Array.isArray(s.comments) ? s.comments : [])]
+        };
+      })
+    );
+  };
+
+  const handleUpdateComment = async ({ studentId, commentId, tags, commentText }) => {
+    const idToken = sessionStorage.getItem(STORAGE_KEYS.CREDENTIAL) || '';
+    const updated = await updateTeacherComment(idToken, { commentId, tags, commentText });
+    setStudents(prev =>
+      prev.map(s => {
+        if (s.studentId !== studentId) return s;
+        return {
+          ...s,
+          comments: (Array.isArray(s.comments) ? s.comments : []).map(c =>
+            c.commentId === commentId ? updated : c
+          )
+        };
+      })
+    );
+  };
+
+  const handleDeleteComment = async ({ studentId, commentId }) => {
+    const idToken = sessionStorage.getItem(STORAGE_KEYS.CREDENTIAL) || '';
+    await deleteTeacherComment(idToken, { commentId });
+    setStudents(prev =>
+      prev.map(s => {
+        if (s.studentId !== studentId) return s;
+        return {
+          ...s,
+          comments: (Array.isArray(s.comments) ? s.comments : []).filter(c => c.commentId !== commentId)
         };
       })
     );
@@ -861,7 +891,10 @@ export default function App() {
               student={activeModalStudent}
               onClose={() => setActiveStudentId(null)}
               onAddComment={handleAddComment}
+              onUpdateComment={handleUpdateComment}
+              onDeleteComment={handleDeleteComment}
               canComment={user?.canComment !== false}
+              currentUser={user}
             />
           )}
         </div>
